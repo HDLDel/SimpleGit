@@ -910,7 +910,8 @@ function renderDiff(raw) {
   $("stat-del").textContent = `-${dels}`;
 
   if (state.diffMode === "inline") {
-    let html = '<table class="diff-table">';
+    let html =
+      '<table class="diff-table"><colgroup><col class="diff-col-num" /><col class="diff-col-num" /><col class="diff-col-sign" /><col /></colgroup>';
     for (const item of parsed) {
       if (item.type === "hunk") {
         html += `<tr class="diff-line diff-hunk"><td colspan="4">${escapeHtml(item.text)}</td></tr>`;
@@ -928,7 +929,8 @@ function renderDiff(raw) {
   }
 
   const splitRows = buildSplitRows(parsed);
-  let html = '<table class="diff-table diff-split-table">';
+  let html =
+    '<table class="diff-table diff-split-table"><colgroup><col class="diff-col-num" /><col /><col class="diff-col-num" /><col /></colgroup>';
   for (const pair of splitRows) {
     if (pair.left && pair.left.type === "hunk") {
       html += `<tr class="diff-line diff-hunk"><td colspan="4">${escapeHtml(pair.left.text)}</td></tr>`;

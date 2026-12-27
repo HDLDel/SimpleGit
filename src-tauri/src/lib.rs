@@ -439,7 +439,11 @@ fn open_system_terminal(repo_path: String) -> Result<String, String> {
         let mut cmd = Command::new(&term);
         cmd.current_dir(&repo_path);
         match term.as_str() {
-            "gnome-terminal" | "kgx" | "ptyxis" => {
+            "ptyxis" => {
+                cmd.arg("--new-window")
+                    .arg(format!("--working-directory={repo_path}"));
+            }
+            "gnome-terminal" | "kgx" => {
                 cmd.arg("--working-directory").arg(&repo_path);
             }
             "wezterm" => {

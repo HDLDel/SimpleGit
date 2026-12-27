@@ -1007,21 +1007,39 @@ body {
 
 .diff-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-family: var(--mono);
   font-size: 12px;
 }
 
+.diff-col-num {
+  width: 46px;
+}
+
+.diff-col-sign {
+  width: 22px;
+}
+
 .diff-line td {
   padding: 1px 8px;
-  white-space: pre-wrap;
-  word-break: break-all;
   vertical-align: top;
   line-height: 1.5;
 }
 
+.diff-code {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
 .diff-num {
-  width: 44px;
+  width: 46px;
+  min-width: 46px;
+  max-width: 46px;
+  padding: 1px 6px;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
   color: var(--subtle);
   text-align: right;
   user-select: none;
@@ -1029,7 +1047,10 @@ body {
 }
 
 .diff-sign {
-  width: 20px;
+  width: 22px;
+  min-width: 22px;
+  max-width: 22px;
+  padding: 1px 0;
   text-align: center;
   user-select: none;
   color: var(--subtle);
