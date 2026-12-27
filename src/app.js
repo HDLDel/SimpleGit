@@ -2,6 +2,7 @@ const tauriApi = window.__TAURI__;
 const invoke = tauriApi && tauriApi.core ? tauriApi.core.invoke : null;
 const openDialog = tauriApi && tauriApi.dialog ? tauriApi.dialog.open : null;
 const listenEvent = tauriApi && tauriApi.event ? tauriApi.event.listen : null;
+const checkUpdate = tauriApi && tauriApi.updater ? tauriApi.updater.check : null;
 
 const state = {
   repoPath: localStorage.getItem("simplegit_last_repo") || "",
@@ -1602,8 +1603,22 @@ setupResizer("resizer-1", "simplegit_pane_files", 170, 0.38);
 setupResizer("resizer-2", "simplegit_pane_changes", 200, 0.38);
 setupResizer("resizer-3", "simplegit_pane_history", 210, 0.42);
 resetDiffView("Selecione um arquivo para ver o diff.");
+async function checkAppUpdate() {
+  if (!checkUpdate) return;
+  try {
+    const update = await checkUpdate();
+    if (!update || !update.available) return;
+    showToast(`Nova versão ${update.version} disponível! Baixando atualização...`);
+    await update.downloadAndInstall();
+    showToast(`Versão ${update.version} instalada! Reinicie o SimpleGit.`);
+  } catch {
+    // Silencioso se estiver offline ou sem release assinada ainda
+  }
+}
+
 if (state.repoPath && invoke) {
   startWatchingRepo(state.repoPath).finally(() => {
     refreshAll({ reloadDiff: true });
   });
 }
+checkAppUpdate();
