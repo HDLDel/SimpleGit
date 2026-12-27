@@ -41,31 +41,36 @@
   </header>
 
   <main id="workspace" class="workspace">
-    <section id="pane-left" class="panel panel-left">
+    <!-- Coluna 1: Explorador completo do repositório -->
+    <section id="pane-files" class="panel panel-files">
       <div class="panel-title">
-        <span id="left-title">Arquivos</span>
+        <span>Arquivos</span>
         <span id="files-count" class="title-count">0</span>
       </div>
+      <div id="repo-tree-list" class="tree-scroll"></div>
+    </section>
 
-      <div class="tree-scroll">
-        <div id="changes-wrapper">
-          <div class="section-header" data-toggle="changes-list">
-            <span class="caret">▾</span>
-            <span class="section-title">Alterações</span>
-            <span id="changes-count" class="section-count">0</span>
-          </div>
-          <div id="changes-summary" class="changes-summary" hidden></div>
-          <div id="changes-list" class="tree-list"></div>
-        </div>
+    <div id="resizer-1" class="resizer" role="separator" aria-orientation="vertical" aria-label="Redimensionar coluna de arquivos"></div>
 
-        <div id="commit-files-wrapper" hidden>
-          <div class="section-header section-header-static">
-            <span class="caret">▾</span>
-            <span id="commit-files-title" class="section-title">Arquivos do commit</span>
-            <button id="btn-back-changes" class="inline-btn" title="Voltar para mudanças locais" aria-label="Voltar para mudanças locais">✕</button>
-          </div>
-          <div id="commit-files-list" class="tree-list"></div>
+    <!-- Coluna 2: Alterações + Commit -->
+    <section id="pane-changes" class="panel panel-changes">
+      <div class="panel-title">
+        <span id="changes-panel-title">Alterações</span>
+        <span id="changes-count" class="title-count">0</span>
+      </div>
+
+      <div id="changes-wrapper" class="changes-section">
+        <div id="changes-summary" class="changes-summary" hidden></div>
+        <div id="changes-list" class="tree-scroll"></div>
+      </div>
+
+      <div id="commit-files-wrapper" class="changes-section" hidden>
+        <div class="section-header section-header-static">
+          <span class="caret">▾</span>
+          <span id="commit-files-title" class="section-title">Arquivos do commit</span>
+          <button id="btn-back-changes" class="inline-btn" title="Voltar para alterações locais" aria-label="Voltar para alterações locais">✕</button>
         </div>
+        <div id="commit-files-list" class="tree-scroll"></div>
       </div>
 
       <div id="commit-box" class="commit-box">
@@ -78,19 +83,21 @@
       </div>
     </section>
 
-    <div id="resizer-1" class="resizer" role="separator" aria-orientation="vertical" aria-label="Redimensionar painel de arquivos"></div>
+    <div id="resizer-2" class="resizer" role="separator" aria-orientation="vertical" aria-label="Redimensionar coluna de alterações"></div>
 
-    <section id="pane-middle" class="panel panel-center">
+    <!-- Coluna 3: Histórico de Commits -->
+    <section id="pane-history" class="panel panel-history">
       <div class="panel-title">
-        <span>Histórico de Commits</span>
+        <span>Histórico</span>
         <span class="panel-hint">Clique para inspecionar</span>
       </div>
       <div id="commit-graph-container" class="graph-scroll"></div>
     </section>
 
-    <div id="resizer-2" class="resizer" role="separator" aria-orientation="vertical" aria-label="Redimensionar painel de histórico"></div>
+    <div id="resizer-3" class="resizer" role="separator" aria-orientation="vertical" aria-label="Redimensionar coluna de histórico"></div>
 
-    <section id="pane-right" class="panel panel-right">
+    <!-- Coluna 4: Visualizador de Diff -->
+    <section id="pane-diff" class="panel panel-diff">
       <div class="panel-title diff-header">
         <div class="diff-file-info">
           <span id="diff-status-badge" class="status-pill" hidden></span>

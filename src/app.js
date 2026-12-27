@@ -121,8 +121,14 @@ function createFileIcon(fileName) {
 const STATUS_PRIORITY = ["D", "M", "A", "U", "R", "C"];
 
 function collectFolderStats(node) {
-  let count = node.files.length;
-  const statuses = new Set(node.files.map((f) => f.status));
+  let count = 0;
+  const statuses = new Set();
+
+  for (const f of node.files) {
+    if (!f.status) continue;
+    count++;
+    statuses.add(f.status);
+  }
 
   for (const dir of Object.values(node.dirs)) {
     const child = collectFolderStats(dir);
@@ -209,7 +215,7 @@ function renderTree(container, entries, options = {}) {
       nameEl.textContent = d;
       row.appendChild(nameEl);
 
-      if (isCollapsed && folderStats) {
+      if (isCollapsed && folderStats && folderStats.count > 0) {
         const meta = document.createElement("span");
         meta.className = "folder-meta";
         const orderedStatuses = STATUS_PRIORITY.filter((s) => folderStats.statuses.has(s));
@@ -273,7 +279,7 @@ function renderTree(container, entries, options = {}) {
       else if (f.status === "A") nameEl.classList.add("is-added");
       else if (f.status === "U") nameEl.classList.add("is-untracked");
       else if (f.status === "R" || f.status === "C") nameEl.classList.add("is-renamed");
-      nameEl.title = `${f.path} — ${STATUS_LABELS[f.status] || f.status}`;
+      nameEl.title = f.status ? `${f.path} — ${STATUS_LABELS[f.status] || f.status}` : f.path;
       nameEl.textContent = f.fileName;
       row.appendChild(nameEl);
 
@@ -294,25 +300,29 @@ function renderTree(container, entries, options = {}) {
           actions.appendChild(btnOpen);
         }
 
-        const btnDiscard = document.createElement("button");
-        btnDiscard.className = "inline-btn";
-        btnDiscard.type = "button";
-        btnDiscard.title = "Descartar alterações";
-        btnDiscard.textContent = "↺";
-        btnDiscard.addEventListener("click", (e) => {
-          e.stopPropagation();
-          openDiscardModal(f);
-        });
-        actions.appendChild(btnDiscard);
+        if (f.status) {
+          const btnDiscard = document.createElement("button");
+          btnDiscard.className = "inline-btn";
+          btnDiscard.type = "button";
+          btnDiscard.title = "Descartar alterações";
+          btnDiscard.textContent = "↺";
+          btnDiscard.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openDiscardModal(f);
+          });
+          actions.appendChild(btnDiscard);
+        }
 
         row.appendChild(actions);
       }
 
-      const badge = document.createElement("span");
-      badge.className = `status-badge status-${f.status}`;
-      badge.textContent = STATUS_SHORT[f.status] || f.status;
-      badge.title = STATUS_LABELS[f.status] || f.status;
-      row.appendChild(badge);
+      if (f.status) {
+        const badge = document.createElement("span");
+        badge.className = `status-badge status-${f.status}`;
+        badge.textContent = STATUS_SHORT[f.status] || f.status;
+        badge.title = STATUS_LABELS[f.status] || f.status;
+        row.appendChild(badge);
+      }
 
       row.addEventListener("click", async () => {
         state.selectedFile = candidate;
@@ -332,6 +342,7 @@ function renderTree(container, entries, options = {}) {
   renderNode(root, container, "");
 }
 
+let lastTreeEntries = [];
 let lastChanges = [];
 let lastCommitFiles = [];
 
@@ -343,7 +354,6 @@ function mergeStatusEntries(entries) {
       byPath.set(entry.path, { ...entry });
       continue;
     }
-    // Prefere entrada unstaged para diff quando houver ambas, mantendo status mais informativo
     if (!entry.staged) {
       existing.staged = false;
       existing.status = entry.status;
@@ -362,6 +372,7 @@ function renderChangesSummary(entries) {
 
   const counts = {};
   for (const e of entries) {
+    if (!e.status) continue;
     counts[e.status] = (counts[e.status] || 0) + 1;
   }
 
@@ -376,11 +387,124 @@ function renderChangesSummary(entries) {
   wrap.hidden = false;
 }
 
+function renderFlatChanges(container, entries, options = {}) {
+  container.innerHTML = "";
+
+  if (!entries.length) {
+    const empty = document.createElement("div");
+    empty.className = "tree-empty";
+    empty.textContent = options.emptyText || "Nenhuma alteração pendente";
+    container.appendChild(empty);
+    return;
+  }
+
+  for (const f of entries) {
+    const parts = f.path.split("/");
+    const fileName = parts.pop();
+    const dirName = parts.join("/");
+
+    const row = document.createElement("div");
+    row.className = "change-row";
+
+    const candidate = {
+      path: f.path,
+      staged: f.staged,
+      status: f.status,
+      commitHash: options.commitHash || null,
+    };
+    if (isSameFileSelection(state.selectedFile, candidate)) {
+      row.classList.add("selected");
+    }
+
+    row.appendChild(createFileIcon(fileName));
+
+    const meta = document.createElement("div");
+    meta.className = "change-meta";
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "change-file";
+    if (f.status === "M") nameEl.classList.add("is-modified");
+    else if (f.status === "D") nameEl.classList.add("is-deleted");
+    else if (f.status === "A") nameEl.classList.add("is-added");
+    else if (f.status === "U") nameEl.classList.add("is-untracked");
+    else if (f.status === "R" || f.status === "C") nameEl.classList.add("is-renamed");
+    nameEl.title = `${f.path} — ${STATUS_LABELS[f.status] || f.status}`;
+    nameEl.textContent = fileName;
+    meta.appendChild(nameEl);
+
+    if (dirName) {
+      const dirEl = document.createElement("span");
+      dirEl.className = "change-dir";
+      dirEl.textContent = dirName;
+      meta.appendChild(dirEl);
+    }
+
+    row.appendChild(meta);
+
+    if (!options.readOnly) {
+      const actions = document.createElement("div");
+      actions.className = "tree-actions";
+
+      if (f.status !== "D") {
+        const btnOpen = document.createElement("button");
+        btnOpen.className = "inline-btn";
+        btnOpen.type = "button";
+        btnOpen.title = "Abrir com app do sistema";
+        btnOpen.textContent = "↗";
+        btnOpen.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openFileInSystem(f);
+        });
+        actions.appendChild(btnOpen);
+      }
+
+      const btnDiscard = document.createElement("button");
+      btnDiscard.className = "inline-btn";
+      btnDiscard.type = "button";
+      btnDiscard.title = "Descartar alterações";
+      btnDiscard.textContent = "↺";
+      btnDiscard.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openDiscardModal(f);
+      });
+      actions.appendChild(btnDiscard);
+
+      row.appendChild(actions);
+    }
+
+    if (f.status) {
+      const badge = document.createElement("span");
+      badge.className = `status-badge status-${f.status}`;
+      badge.textContent = STATUS_SHORT[f.status] || f.status;
+      badge.title = STATUS_LABELS[f.status] || f.status;
+      row.appendChild(badge);
+    }
+
+    row.addEventListener("click", async () => {
+      state.selectedFile = candidate;
+      renderActiveTrees();
+      await loadDiff();
+    });
+
+    row.addEventListener("dblclick", async (e) => {
+      e.stopPropagation();
+      await openFileInSystem(candidate);
+    });
+
+    container.appendChild(row);
+  }
+}
+
 function renderActiveTrees() {
+  renderTree($("repo-tree-list"), lastTreeEntries, {
+    emptyText: "Nenhum arquivo no repositório",
+  });
   renderChangesSummary(lastChanges);
-  renderTree($("changes-list"), lastChanges, { emptyText: "Nenhuma alteração pendente" });
+  renderFlatChanges($("changes-list"), lastChanges, {
+    emptyText: "Nenhuma alteração pendente",
+  });
   if (state.selectedCommit) {
-    renderTree($("commit-files-list"), lastCommitFiles, {
+    renderFlatChanges($("commit-files-list"), lastCommitFiles, {
       readOnly: true,
       commitHash: state.selectedCommit,
       emptyText: "Nenhum arquivo neste commit",
@@ -650,8 +774,11 @@ function renderCommitGraph(commits) {
           repoPath: state.repoPath,
           hash: c.hash,
         });
+        $("changes-wrapper").hidden = true;
         $("commit-files-wrapper").hidden = false;
         $("commit-files-title").textContent = `Commit ${c.short_hash}`;
+        $("changes-panel-title").textContent = `Commit ${c.short_hash}`;
+        $("changes-count").textContent = String(lastCommitFiles.length);
         if (lastCommitFiles.length > 0) {
           state.selectedFile = {
             path: lastCommitFiles[0].path,
@@ -840,6 +967,19 @@ async function loadDiff() {
     badge.hidden = true;
   }
 
+  if (!state.selectedFile.status && !state.selectedFile.commitHash) {
+    state.lastDiffRaw = "";
+    $("stat-add").textContent = "+0";
+    $("stat-del").textContent = "-0";
+    const view = $("diff-view");
+    view.innerHTML = "";
+    const empty = document.createElement("div");
+    empty.className = "diff-empty";
+    empty.textContent = "Arquivo sem alterações pendentes. Use 'Abrir arquivo' ou dê 2 cliques para abrir.";
+    view.appendChild(empty);
+    return;
+  }
+
   try {
     const raw = await invoke("get_diff", {
       repoPath: state.repoPath,
@@ -891,12 +1031,15 @@ async function refreshAll(opts = {}) {
       $("sync-status").textContent = `Sincronizado com o remoto${watchSuffix}`;
     }
 
-    const status = await invoke("get_status", { repoPath: state.repoPath });
-    lastChanges = mergeStatusEntries(status);
+    const tree = await invoke("get_repo_tree", { repoPath: state.repoPath });
+    lastTreeEntries = tree;
+    lastChanges = mergeStatusEntries(tree.filter((f) => Boolean(f.status)));
     state.changedCount = lastChanges.length;
 
-    $("changes-count").textContent = String(lastChanges.length);
-    $("files-count").textContent = String(lastChanges.length);
+    $("changes-count").textContent = String(
+      state.selectedCommit ? lastCommitFiles.length : lastChanges.length
+    );
+    $("files-count").textContent = String(lastTreeEntries.length);
     $("changes-indicator").textContent =
       lastChanges.length === 0
         ? "Tudo limpo"
@@ -909,23 +1052,33 @@ async function refreshAll(opts = {}) {
     renderCommitGraph(state.commits);
 
     if (state.selectedFile && !state.selectedFile.commitHash) {
-      const match = lastChanges.find((f) => f.path === state.selectedFile.path);
+      const match = lastTreeEntries.find((f) => f.path === state.selectedFile.path);
       if (!match) {
         state.selectedFile = null;
         state.lastDiffRaw = "";
         resetDiffView("Selecione um arquivo para ver o diff.");
       } else if (opts.reloadDiff) {
+        const statusChanged = state.selectedFile.status !== match.status;
         state.selectedFile.status = match.status;
         state.selectedFile.staged = match.staged;
-        const raw = await invoke("get_diff", {
-          repoPath: state.repoPath,
-          filePath: state.selectedFile.path,
-          staged: state.selectedFile.staged,
-          commitHash: null,
-        });
-        if (raw !== state.lastDiffRaw) {
-          state.lastDiffRaw = raw;
-          renderDiff(raw);
+        if (!match.status) {
+          if (statusChanged) await loadDiff();
+        } else {
+          const raw = await invoke("get_diff", {
+            repoPath: state.repoPath,
+            filePath: state.selectedFile.path,
+            staged: state.selectedFile.staged,
+            commitHash: null,
+          });
+          if (raw !== state.lastDiffRaw || statusChanged) {
+            state.lastDiffRaw = raw;
+            const badge = $("diff-status-badge");
+            badge.textContent = STATUS_LABELS[match.status] || match.status;
+            badge.className = `status-pill status-${match.status}`;
+            badge.hidden = false;
+            $("btn-open-file").disabled = match.status === "D";
+            renderDiff(raw);
+          }
         }
       }
     }
@@ -1032,7 +1185,9 @@ $("btn-open-repo").addEventListener("click", async () => {
     state.selectedFile = null;
     state.lastDiffRaw = "";
     lastCommitFiles = [];
+    $("changes-wrapper").hidden = false;
     $("commit-files-wrapper").hidden = true;
+    $("changes-panel-title").textContent = "Alterações";
     localStorage.setItem("simplegit_last_repo", dir);
     resetDiffView("Selecione um arquivo para ver o diff.");
     await startWatchingRepo(dir);
@@ -1046,7 +1201,10 @@ $("btn-back-changes").addEventListener("click", () => {
   state.selectedCommit = null;
   state.selectedFile = null;
   lastCommitFiles = [];
+  $("changes-wrapper").hidden = false;
   $("commit-files-wrapper").hidden = true;
+  $("changes-panel-title").textContent = "Alterações";
+  $("changes-count").textContent = String(lastChanges.length);
   resetDiffView("Selecione um arquivo para ver o diff.");
   renderCommitGraph(state.commits);
   renderActiveTrees();
@@ -1176,8 +1334,9 @@ if (listenEvent) {
 
 // Inicialização
 applyTheme(localStorage.getItem("simplegit_theme") || "dark");
-setupResizer("resizer-1", "pane-left", "simplegit_pane_left", 210, 0.45);
-setupResizer("resizer-2", "pane-middle", "simplegit_pane_middle", 240, 0.5);
+setupResizer("resizer-1", "pane-files", "simplegit_pane_files", 170, 0.3);
+setupResizer("resizer-2", "pane-changes", "simplegit_pane_changes", 200, 0.32);
+setupResizer("resizer-3", "pane-history", "simplegit_pane_history", 210, 0.38);
 resetDiffView("Selecione um arquivo para ver o diff.");
 if (state.repoPath && invoke) {
   startWatchingRepo(state.repoPath).finally(() => {

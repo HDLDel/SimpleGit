@@ -1,5 +1,6 @@
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::{Component, Path};
 use std::process::Command;
 use std::sync::{mpsc, Mutex};
@@ -141,6 +142,77 @@ fn get_status(repo_path: String) -> Result<Vec<FileEntry>, String> {
         }
     }
 
+    Ok(entries)
+}
+
+#[tauri::command]
+fn get_repo_tree(repo_path: String) -> Result<Vec<FileEntry>, String> {
+    let status_entries = get_status(repo_path.clone())?;
+    let mut status_map: HashMap<String, (String, bool)> = HashMap::new();
+
+    for entry in status_entries {
+        match status_map.get_mut(&entry.path) {
+            None => {
+                status_map.insert(entry.path, (entry.status, entry.staged));
+            }
+            Some(existing) => {
+                if !entry.staged {
+                    *existing = (entry.status, false);
+                }
+            }
+        }
+    }
+
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(&repo_path)
+        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        .output()
+        .map_err(|e| format!("Falha ao executar git: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(stderr);
+    }
+
+    let mut seen: HashMap<String, bool> = HashMap::new();
+    let mut entries = Vec::new();
+
+    for raw in output.stdout.split(|b| *b == 0) {
+        if raw.is_empty() {
+            continue;
+        }
+        let path = String::from_utf8_lossy(raw).to_string();
+        if seen.contains_key(&path) {
+            continue;
+        }
+        seen.insert(path.clone(), true);
+
+        if let Some((status, staged)) = status_map.remove(&path) {
+            entries.push(FileEntry {
+                path,
+                status,
+                staged,
+            });
+        } else {
+            entries.push(FileEntry {
+                path,
+                status: String::new(),
+                staged: false,
+            });
+        }
+    }
+
+    // Inclui arquivos restantes do status (ex.: removidos / deletados)
+    for (path, (status, staged)) in status_map {
+        entries.push(FileEntry {
+            path,
+            status,
+            staged,
+        });
+    }
+
+    entries.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(entries)
 }
 
@@ -489,6 +561,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_repo_info,
             get_status,
+            get_repo_tree,
             get_commits,
             get_commit_files,
             get_diff,

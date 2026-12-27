@@ -11,9 +11,9 @@
     "windows": [
       {
         "title": "SimpleGit",
-        "width": 1280,
-        "height": 780,
-        "minWidth": 900,
+        "width": 1440,
+        "height": 800,
+        "minWidth": 1000,
         "minHeight": 560,
         "resizable": true
       }

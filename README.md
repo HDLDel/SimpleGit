@@ -12,10 +12,11 @@ A proposta do projeto é simples: **zero "espaçonave" na tela.** Em vez de deze
 
 ## Principais Recursos
 
-* **Layout em 3 colunas:**
-  1. **Arquivos & Commit:** árvore de diretórios no estilo do Source Control do VS Code (sem checkboxes), com lista única de *Alterações*, badges de status (`M`, `A`, `D`, `U`), indicadores em pastas recolhidas e ação inline de descartar no hover (`↺`). Todo arquivo alterado entra automaticamente no commit.
-  2. **Histórico de Commits:** grafo SVG limpo com clique para inspecionar os arquivos de qualquer commit.
-  3. **Visualizador de Diff:** alternância entre modo **Inline** e **Lado a lado**.
+* **Layout em 4 colunas redimensionáveis:**
+  1. **Arquivos:** árvore completa de diretórios do repositório (respeitando `.gitignore`), com pastas recolhidas por padrão, bolinhas de status e contagem quando há alterações dentro.
+  2. **Alterações & Commit:** coluna separada só com os arquivos que mudaram (`MOD`, `ADD`, `NOVO`, `DEL`, `REN`, `COP`), resumo no topo, descarte com confirmação (`↺`) e caixa de mensagem para commit automático.
+  3. **Histórico:** grafo SVG limpo com curvas de branch/merge e clique para inspecionar os arquivos de qualquer commit.
+  4. **Visualizador de Diff:** alternância entre modo **Inline** e **Lado a lado**, placar `+N`/`-N` e botão **Abrir arquivo** (ou 2 cliques na árvore).
 * **Tema Claro e Escuro:** alternância instantânea com preferência salva localmente.
 * **Botão de Terminal (`>_ Terminal`):** abre o emulador de terminal nativo do sistema (priorizando `$TERMINAL` ou terminais comuns como `kgx`, `gnome-terminal`, `kitty`, `alacritty`, etc.) já posicionado na pasta do repositório.
 * **Hereda suas configurações do Git:** como o backend em Rust chama o binário `git` do próprio sistema, ele utiliza automaticamente suas chaves SSH, `credential.helper` e remotes já configurados no terminal.
