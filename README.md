@@ -1,5 +1,7 @@
 # SimpleGit
 
+![Interface do SimpleGit](assets/screenshot.png)
+
 **SimpleGit** é um cliente Git desktop minimalista, rápido e direto ao ponto para Linux, construído com **Tauri v2 + Rust** e interface web leve (HTML, CSS e JavaScript puro).
 
 A proposta do projeto é simples: **zero "espaçonave" na tela.** Em vez de dezenas de menus técnicos, o SimpleGit separa claramente as responsabilidades:
