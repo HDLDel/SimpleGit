@@ -958,6 +958,34 @@ body {
   text-align: center;
 }
 
+.reflog-row {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.reflog-row:hover {
+  background: var(--hover);
+}
+
+.reflog-row .commit-actions {
+  display: none;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.reflog-row:hover .commit-actions {
+  display: flex;
+}
+
+.reflog-selector {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--accent);
+}
+
 /* Diff viewer */
 .diff-header {
   text-transform: none;

@@ -28,6 +28,15 @@ pub struct CommitEntry {
 }
 
 #[derive(Serialize)]
+pub struct ReflogEntry {
+    pub hash: String,
+    pub short_hash: String,
+    pub selector: String,
+    pub action: String,
+    pub date: String,
+}
+
+#[derive(Serialize)]
 pub struct RepoInfo {
     pub branch: String,
     pub ahead: u32,
@@ -257,6 +266,40 @@ fn get_commits(repo_path: String, limit: usize) -> Result<Vec<CommitEntry>, Stri
     }
 
     Ok(commits)
+}
+
+#[tauri::command]
+fn get_reflog(repo_path: String, limit: usize) -> Result<Vec<ReflogEntry>, String> {
+    if !has_head(&repo_path) {
+        return Ok(Vec::new());
+    }
+
+    let max_arg = format!("-n{limit}");
+    let out = run_git(
+        &repo_path,
+        &[
+            "reflog",
+            &max_arg,
+            "--pretty=format:%H%x1f%h%x1f%gd%x1f%gs%x1f%cr",
+        ],
+    )?;
+
+    let mut entries = Vec::new();
+    for line in out.lines() {
+        let cols: Vec<&str> = line.split('\x1f').collect();
+        if cols.len() < 5 {
+            continue;
+        }
+        entries.push(ReflogEntry {
+            hash: cols[0].to_string(),
+            short_hash: cols[1].to_string(),
+            selector: cols[2].to_string(),
+            action: cols[3].to_string(),
+            date: cols[4].to_string(),
+        });
+    }
+
+    Ok(entries)
 }
 
 #[tauri::command]
@@ -584,6 +627,7 @@ pub fn run() {
             get_status,
             get_repo_tree,
             get_commits,
+            get_reflog,
             get_commit_files,
             get_diff,
             stage_file,

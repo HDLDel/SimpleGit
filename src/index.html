@@ -89,7 +89,10 @@
     <section id="pane-history" class="panel panel-history">
       <div class="panel-title">
         <span>Histórico</span>
-        <span class="panel-hint">Clique para inspecionar</span>
+        <div class="diff-modes">
+          <button id="btn-history-log" class="btn btn-sm active" type="button">Commits</button>
+          <button id="btn-history-reflog" class="btn btn-sm" type="button" title="Movimentos recentes do HEAD (git reflog)">Reflog</button>
+        </div>
       </div>
       <div id="commit-graph-container" class="graph-scroll"></div>
     </section>

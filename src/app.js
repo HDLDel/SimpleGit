@@ -6,6 +6,7 @@ const listenEvent = tauriApi && tauriApi.event ? tauriApi.event.listen : null;
 const state = {
   repoPath: localStorage.getItem("simplegit_last_repo") || "",
   diffMode: "inline",
+  historyMode: "log",
   selectedCommit: null,
   selectedFile: null,
   lastDiffRaw: "",
@@ -13,6 +14,7 @@ const state = {
   pendingDiscard: null,
   pendingResetCommit: null,
   commits: [],
+  reflog: [],
   changedCount: 0,
   isRefreshing: false,
   pendingRefresh: false,
@@ -644,6 +646,86 @@ function parseRefs(refsRaw) {
     });
 }
 
+function renderReflog(entries) {
+  const container = $("commit-graph-container");
+  container.innerHTML = "";
+
+  if (!entries.length) {
+    const empty = document.createElement("div");
+    empty.className = "graph-empty";
+    empty.textContent = "Nenhuma entrada no reflog ainda.";
+    container.appendChild(empty);
+    return;
+  }
+
+  entries.forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "reflog-row";
+
+    const top = document.createElement("div");
+    top.className = "commit-top";
+
+    const msg = document.createElement("span");
+    msg.className = "commit-msg";
+    msg.textContent = item.action;
+    top.appendChild(msg);
+
+    const actions = document.createElement("div");
+    actions.className = "commit-actions";
+    const btnReset = document.createElement("button");
+    btnReset.className = "inline-btn";
+    btnReset.type = "button";
+    btnReset.title = "Voltar para este estado";
+    btnReset.textContent = "↺";
+    btnReset.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openResetCommitModal({
+        hash: item.hash,
+        short_hash: item.short_hash,
+        message: `${item.selector} · ${item.action}`,
+      });
+    });
+    actions.appendChild(btnReset);
+    top.appendChild(actions);
+
+    const sub = document.createElement("div");
+    sub.className = "commit-sub";
+    const hashSpan = document.createElement("span");
+    hashSpan.className = "commit-hash";
+    hashSpan.textContent = item.short_hash;
+    hashSpan.title = `Clique para copiar o hash (${item.hash})`;
+    hashSpan.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(item.short_hash);
+        showToast(`Hash ${item.short_hash} copiado!`);
+      } catch {
+        showToast("Não foi possível copiar o hash.", true);
+      }
+    });
+    sub.appendChild(hashSpan);
+
+    const selSpan = document.createElement("span");
+    selSpan.className = "reflog-selector";
+    selSpan.textContent = ` ${item.selector}`;
+    sub.appendChild(selSpan);
+
+    sub.appendChild(document.createTextNode(` · ${item.date}`));
+
+    row.appendChild(top);
+    row.appendChild(sub);
+    container.appendChild(row);
+  });
+}
+
+function renderHistoryView() {
+  if (state.historyMode === "reflog") {
+    renderReflog(state.reflog);
+  } else {
+    renderCommitGraph(state.commits);
+  }
+}
+
 function renderCommitGraph(commits) {
   const container = $("commit-graph-container");
   container.innerHTML = "";
@@ -1090,8 +1172,13 @@ async function refreshAll(opts = {}) {
           : `${lastChanges.length} arquivos vão no commit`;
     renderActiveTrees();
 
-    state.commits = await invoke("get_commits", { repoPath: state.repoPath, limit: 120 });
-    renderCommitGraph(state.commits);
+    const [commits, reflog] = await Promise.all([
+      invoke("get_commits", { repoPath: state.repoPath, limit: 120 }),
+      invoke("get_reflog", { repoPath: state.repoPath, limit: 60 }),
+    ]);
+    state.commits = commits;
+    state.reflog = reflog;
+    renderHistoryView();
 
     if (state.selectedFile && !state.selectedFile.commitHash) {
       const match = lastTreeEntries.find((f) => f.path === state.selectedFile.path);
@@ -1397,6 +1484,20 @@ $("btn-terminal").addEventListener("click", async () => {
 
 $("btn-open-file").addEventListener("click", () => {
   openFileInSystem(state.selectedFile);
+});
+
+$("btn-history-log").addEventListener("click", () => {
+  state.historyMode = "log";
+  $("btn-history-log").classList.add("active");
+  $("btn-history-reflog").classList.remove("active");
+  renderHistoryView();
+});
+
+$("btn-history-reflog").addEventListener("click", () => {
+  state.historyMode = "reflog";
+  $("btn-history-reflog").classList.add("active");
+  $("btn-history-log").classList.remove("active");
+  renderHistoryView();
 });
 
 $("btn-diff-inline").addEventListener("click", () => {
