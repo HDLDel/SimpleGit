@@ -902,6 +902,8 @@ function renderCommitGraph(commits) {
         $("commit-files-title").textContent = `Commit ${c.short_hash}`;
         $("changes-panel-title").textContent = `Commit ${c.short_hash}`;
         $("changes-count").textContent = String(lastCommitFiles.length);
+        $("commit-full-msg").textContent = c.message;
+        $("commit-full-msg").hidden = !c.message;
         if (lastCommitFiles.length > 0) {
           state.selectedFile = {
             path: lastCommitFiles[0].path,
@@ -1428,6 +1430,8 @@ $("btn-back-changes").addEventListener("click", () => {
   lastCommitFiles = [];
   $("changes-wrapper").hidden = false;
   $("commit-files-wrapper").hidden = true;
+  $("commit-full-msg").hidden = true;
+  $("commit-full-msg").textContent = "";
   $("changes-panel-title").textContent = "Alterações";
   $("changes-count").textContent = String(lastChanges.length);
   resetDiffView("Selecione um arquivo para ver o diff.");
