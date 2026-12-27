@@ -1135,17 +1135,13 @@ async function doCommit() {
   });
 }
 
-function setupResizer(resizerId, paneId, storageKey, minW, maxRatio) {
+function setupResizer(resizerId, storageKey, minW, maxRatio) {
   const resizer = $(resizerId);
-  const pane = $(paneId);
   const workspace = $("workspace");
 
-  const saved = Number(localStorage.getItem(storageKey));
-  if (saved >= minW) {
-    pane.style.width = `${saved}px`;
-  }
-
   resizer.addEventListener("mousedown", (e) => {
+    const pane = resizer.previousElementSibling;
+    if (!pane || !pane.classList.contains("panel")) return;
     e.preventDefault();
     resizer.classList.add("active");
     const startX = e.clientX;
@@ -1154,18 +1150,117 @@ function setupResizer(resizerId, paneId, storageKey, minW, maxRatio) {
 
     function onMove(ev) {
       const next = Math.round(Math.max(minW, Math.min(maxW, startW + (ev.clientX - startX))));
+      pane.style.flex = "0 0 auto";
       pane.style.width = `${next}px`;
     }
 
     function onUp() {
       resizer.classList.remove("active");
-      localStorage.setItem(storageKey, String(Math.round(pane.getBoundingClientRect().width)));
+      const widthKey = `simplegit_width_${pane.id}`;
+      localStorage.setItem(widthKey, String(Math.round(pane.getBoundingClientRect().width)));
+      if (storageKey) {
+        localStorage.setItem(storageKey, String(Math.round(pane.getBoundingClientRect().width)));
+      }
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     }
 
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+  });
+}
+
+const DEFAULT_PANE_ORDER = ["pane-files", "pane-changes", "pane-history", "pane-diff"];
+
+function applyPaneOrder(order) {
+  const workspace = $("workspace");
+  const resizers = [$("resizer-1"), $("resizer-2"), $("resizer-3")];
+  const valid = Array.isArray(order) &&
+    order.length === DEFAULT_PANE_ORDER.length &&
+    DEFAULT_PANE_ORDER.every((id) => order.includes(id))
+    ? order
+    : DEFAULT_PANE_ORDER;
+
+  const panes = valid.map((paneId) => $(paneId)).filter(Boolean);
+  if (panes.length !== DEFAULT_PANE_ORDER.length) return;
+
+  panes.forEach((pane, idx) => {
+    const savedW = Number(localStorage.getItem(`simplegit_width_${pane.id}`));
+    if (idx === panes.length - 1) {
+      pane.style.flex = "1 1 0%";
+      pane.style.width = "";
+    } else if (savedW >= 170) {
+      pane.style.flex = "0 0 auto";
+      pane.style.width = `${savedW}px`;
+    } else {
+      pane.style.flex = "0 0 auto";
+      pane.style.width = "";
+    }
+    workspace.appendChild(pane);
+    if (idx < resizers.length && resizers[idx]) {
+      workspace.appendChild(resizers[idx]);
+    }
+  });
+
+  localStorage.setItem("simplegit_pane_order", JSON.stringify(valid));
+}
+
+function setupColumnReorder() {
+  let draggedPaneId = null;
+
+  DEFAULT_PANE_ORDER.forEach((paneId) => {
+    const pane = $(paneId);
+    const title = pane.querySelector(".panel-title");
+    if (!title) return;
+
+    title.setAttribute("draggable", "true");
+
+    title.addEventListener("dragstart", (e) => {
+      if (e.target.closest("button")) {
+        e.preventDefault();
+        return;
+      }
+      draggedPaneId = paneId;
+      pane.classList.add("dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", paneId);
+      }
+    });
+
+    title.addEventListener("dragend", () => {
+      pane.classList.remove("dragging");
+      DEFAULT_PANE_ORDER.forEach((id) => $(id).classList.remove("drag-over"));
+      draggedPaneId = null;
+    });
+
+    pane.addEventListener("dragover", (e) => {
+      if (!draggedPaneId || draggedPaneId === paneId) return;
+      e.preventDefault();
+      pane.classList.add("drag-over");
+    });
+
+    pane.addEventListener("dragleave", () => {
+      pane.classList.remove("drag-over");
+    });
+
+    pane.addEventListener("drop", (e) => {
+      e.preventDefault();
+      pane.classList.remove("drag-over");
+      if (!draggedPaneId || draggedPaneId === paneId) return;
+
+      const currentOrder = DEFAULT_PANE_ORDER.map((id) => id);
+      const domOrder = [...$("workspace").querySelectorAll(".panel")].map((el) => el.id);
+      const order = domOrder.length === 4 ? domOrder : currentOrder;
+
+      const fromIdx = order.indexOf(draggedPaneId);
+      const toIdx = order.indexOf(paneId);
+      if (fromIdx === -1 || toIdx === -1) return;
+
+      order.splice(fromIdx, 1);
+      order.splice(toIdx, 0, draggedPaneId);
+      applyPaneOrder(order);
+    });
   });
 }
 
@@ -1336,9 +1431,16 @@ if (listenEvent) {
 
 // Inicialização
 applyTheme(localStorage.getItem("simplegit_theme") || "dark");
-setupResizer("resizer-1", "pane-files", "simplegit_pane_files", 170, 0.3);
-setupResizer("resizer-2", "pane-changes", "simplegit_pane_changes", 200, 0.32);
-setupResizer("resizer-3", "pane-history", "simplegit_pane_history", 210, 0.38);
+try {
+  const savedOrder = JSON.parse(localStorage.getItem("simplegit_pane_order") || "null");
+  applyPaneOrder(savedOrder);
+} catch {
+  applyPaneOrder(DEFAULT_PANE_ORDER);
+}
+setupColumnReorder();
+setupResizer("resizer-1", "simplegit_pane_files", 170, 0.38);
+setupResizer("resizer-2", "simplegit_pane_changes", 200, 0.38);
+setupResizer("resizer-3", "simplegit_pane_history", 210, 0.42);
 resetDiffView("Selecione um arquivo para ver o diff.");
 if (state.repoPath && invoke) {
   startWatchingRepo(state.repoPath).finally(() => {
