@@ -420,8 +420,27 @@ fn commit_changes(repo_path: String, message: String) -> Result<String, String> 
     if status.trim().is_empty() {
         return Err("Nenhuma alteração para commitar.".into());
     }
+
+    let next_patch = if has_head(&repo_path) {
+        let count: usize = run_git(&repo_path, &["rev-list", "--count", "HEAD"])
+            .unwrap_or_else(|_| "0".into())
+            .trim()
+            .parse()
+            .unwrap_or(0);
+        count + 1
+    } else {
+        1
+    };
+
+    let version_prefix = format!("0.9.{next_patch}");
+    let final_msg = if msg.starts_with("0.9.") || msg.starts_with("v0.9.") {
+        msg.to_string()
+    } else {
+        format!("{version_prefix} - {msg}")
+    };
+
     run_git(&repo_path, &["add", "-A"])?;
-    run_git(&repo_path, &["commit", "-m", msg])
+    run_git(&repo_path, &["commit", "-m", &final_msg])
 }
 
 #[tauri::command]
