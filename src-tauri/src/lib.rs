@@ -393,7 +393,14 @@ fn git_pull(repo_path: String) -> Result<String, String> {
 
 #[tauri::command]
 fn git_push(repo_path: String) -> Result<String, String> {
-    run_git(&repo_path, &["push"])
+    if run_git(&repo_path, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).is_ok() {
+        run_git(&repo_path, &["push"])
+    } else {
+        let branch = run_git(&repo_path, &["symbolic-ref", "--short", "HEAD"])?
+            .trim()
+            .to_string();
+        run_git(&repo_path, &["push", "-u", "origin", &branch])
+    }
 }
 
 #[tauri::command]
