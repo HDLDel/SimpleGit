@@ -11,6 +11,7 @@ const state = {
   lastDiffRaw: "",
   expandedDirs: new Set(),
   pendingDiscard: null,
+  pendingResetCommit: null,
   commits: [],
   changedCount: 0,
   isRefreshing: false,
@@ -530,6 +531,7 @@ async function openFileInSystem(file) {
 }
 
 function openDiscardModal(file) {
+  state.pendingResetCommit = null;
   state.pendingDiscard = file;
   const isUntracked = file.status === "U";
   $("confirm-title").textContent = isUntracked ? "Apagar arquivo não rastreado?" : "Descartar alterações?";
@@ -537,12 +539,26 @@ function openDiscardModal(file) {
     ? "Este arquivo ainda não está no Git. Confirmar vai apagar o arquivo do disco."
     : "As alterações não preparadas deste arquivo serão revertidas para o último estado salvo.";
   $("confirm-path").textContent = file.path;
+  $("btn-confirm-ok").textContent = "Descartar";
+  $("confirm-modal").hidden = false;
+  $("btn-confirm-cancel").focus();
+}
+
+function openResetCommitModal(commit) {
+  state.pendingDiscard = null;
+  state.pendingResetCommit = commit;
+  $("confirm-title").textContent = "Reverter para este commit?";
+  $("confirm-body").textContent =
+    "A branch atual voltará para este commit. Alterações locais e commits posteriores serão descartados.";
+  $("confirm-path").textContent = `${commit.short_hash} · ${commit.message}`;
+  $("btn-confirm-ok").textContent = "Reverter";
   $("confirm-modal").hidden = false;
   $("btn-confirm-cancel").focus();
 }
 
 function closeDiscardModal() {
   state.pendingDiscard = null;
+  state.pendingResetCommit = null;
   $("confirm-modal").hidden = true;
 }
 
@@ -754,11 +770,35 @@ function renderCommitGraph(commits) {
       top.appendChild(refsWrap);
     }
 
+    const actions = document.createElement("div");
+    actions.className = "commit-actions";
+    const btnReset = document.createElement("button");
+    btnReset.className = "inline-btn";
+    btnReset.type = "button";
+    btnReset.title = "Reverter para este commit";
+    btnReset.textContent = "↺";
+    btnReset.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openResetCommitModal(c);
+    });
+    actions.appendChild(btnReset);
+    top.appendChild(actions);
+
     const sub = document.createElement("div");
     sub.className = "commit-sub";
     const hashSpan = document.createElement("span");
     hashSpan.className = "commit-hash";
     hashSpan.textContent = c.short_hash;
+    hashSpan.title = `Clique para copiar o hash (${c.hash})`;
+    hashSpan.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(c.short_hash);
+        showToast(`Hash ${c.short_hash} copiado!`);
+      } catch {
+        showToast("Não foi possível copiar o hash.", true);
+      }
+    });
     sub.appendChild(hashSpan);
     sub.appendChild(document.createTextNode(` · ${c.author} · ${c.date}`));
 
@@ -1376,14 +1416,33 @@ $("btn-diff-split").addEventListener("click", () => {
 $("btn-confirm-cancel").addEventListener("click", closeDiscardModal);
 $("btn-confirm-ok").addEventListener("click", async () => {
   const file = state.pendingDiscard;
+  const commit = state.pendingResetCommit;
   closeDiscardModal();
-  if (!file) return;
-  const ok = await runAction("discard_file", {
-    repoPath: state.repoPath,
-    filePath: file.path,
-    status: file.status,
-  });
-  if (ok) showToast(`Alterações descartadas em ${file.path}`);
+  if (file) {
+    const ok = await runAction("discard_file", {
+      repoPath: state.repoPath,
+      filePath: file.path,
+      status: file.status,
+    });
+    if (ok) showToast(`Alterações descartadas em ${file.path}`);
+    return;
+  }
+  if (commit) {
+    const ok = await runAction("reset_to_commit", {
+      repoPath: state.repoPath,
+      hash: commit.hash,
+    });
+    if (ok) {
+      state.selectedCommit = null;
+      state.selectedFile = null;
+      lastCommitFiles = [];
+      $("changes-wrapper").hidden = false;
+      $("commit-files-wrapper").hidden = true;
+      $("changes-panel-title").textContent = "Alterações";
+      resetDiffView("Selecione um arquivo para ver o diff.");
+      showToast(`Revertido para ${commit.short_hash}`);
+    }
+  }
 });
 
 $("confirm-modal").addEventListener("click", (e) => {

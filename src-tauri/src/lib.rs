@@ -382,6 +382,11 @@ fn commit_changes(repo_path: String, message: String) -> Result<String, String> 
 }
 
 #[tauri::command]
+fn reset_to_commit(repo_path: String, hash: String) -> Result<String, String> {
+    run_git(&repo_path, &["reset", "--hard", &hash])
+}
+
+#[tauri::command]
 fn git_pull(repo_path: String) -> Result<String, String> {
     run_git(&repo_path, &["pull"])
 }
@@ -580,6 +585,7 @@ pub fn run() {
             stage_all,
             unstage_all,
             commit_changes,
+            reset_to_commit,
             git_pull,
             git_push,
             open_file_default,

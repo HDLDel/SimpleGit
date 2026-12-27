@@ -4,7 +4,8 @@
   --panel: #161922;
   --panel-alt: #13161f;
   --elevated: #1e222e;
-  --border: #2a3040;
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: #2a3040;
   --guide: #283044;
   --text: #e6e9f2;
   --muted: #9aa3b8;
@@ -40,7 +41,8 @@
   --panel: #ffffff;
   --panel-alt: #f8f9fc;
   --elevated: #eef1f7;
-  --border: #d5dce8;
+  --border: rgba(15, 23, 42, 0.09);
+  --border-strong: #d5dce8;
   --guide: #d2d9e6;
   --text: #1a2233;
   --muted: #4a556b;
@@ -378,7 +380,7 @@ body {
 }
 
 .resizer {
-  width: 6px;
+  width: 5px;
   flex-shrink: 0;
   cursor: col-resize;
   position: relative;
@@ -391,13 +393,14 @@ body {
   top: 0;
   bottom: 0;
   left: 2px;
-  width: 2px;
+  width: 1px;
   background: var(--border);
-  transition: background 0.12s ease;
+  transition: background 0.15s ease, width 0.15s ease;
 }
 
 .resizer:hover::after,
 .resizer.active::after {
+  width: 2px;
   background: var(--accent);
 }
 
@@ -866,6 +869,17 @@ body {
   background: var(--hover);
 }
 
+.commit-row .commit-actions {
+  display: none;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.commit-row:hover .commit-actions,
+.commit-row.selected .commit-actions {
+  display: flex;
+}
+
 .commit-row.selected {
   background: var(--selected);
   border-left-color: var(--accent);
@@ -924,6 +938,17 @@ body {
 
 .commit-hash {
   font-family: var(--mono);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--elevated);
+  color: var(--muted);
+  cursor: copy;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.commit-hash:hover {
+  background: var(--branch-bg);
+  color: var(--branch-text);
 }
 
 .graph-empty {
