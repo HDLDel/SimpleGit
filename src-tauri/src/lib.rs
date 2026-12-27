@@ -1,0 +1,509 @@
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use serde::Serialize;
+use std::path::{Component, Path};
+use std::process::Command;
+use std::sync::{mpsc, Mutex};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, State};
+
+struct WatcherState(Mutex<Option<RecommendedWatcher>>);
+
+#[derive(Serialize)]
+pub struct FileEntry {
+    pub path: String,
+    pub status: String,
+    pub staged: bool,
+}
+
+#[derive(Serialize)]
+pub struct CommitEntry {
+    pub hash: String,
+    pub short_hash: String,
+    pub parents: Vec<String>,
+    pub author: String,
+    pub date: String,
+    pub message: String,
+    pub refs: String,
+}
+
+#[derive(Serialize)]
+pub struct RepoInfo {
+    pub branch: String,
+    pub ahead: u32,
+    pub behind: u32,
+    pub has_remote: bool,
+}
+
+fn run_git(repo_path: &str, args: &[&str]) -> Result<String, String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(repo_path)
+        .args(args)
+        .output()
+        .map_err(|e| format!("Falha ao executar git: {e}"))?;
+
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).to_string())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        Err(if !stderr.is_empty() { stderr } else { stdout })
+    }
+}
+
+fn has_head(repo_path: &str) -> bool {
+    run_git(repo_path, &["rev-parse", "--verify", "HEAD"]).is_ok()
+}
+
+fn is_tracked(repo_path: &str, file_path: &str) -> bool {
+    run_git(repo_path, &["ls-files", "--error-unmatch", "--", file_path]).is_ok()
+}
+
+#[tauri::command]
+fn get_repo_info(repo_path: String) -> Result<RepoInfo, String> {
+    let branch = run_git(&repo_path, &["symbolic-ref", "--short", "HEAD"])
+        .or_else(|_| run_git(&repo_path, &["rev-parse", "--short", "HEAD"]))
+        .unwrap_or_else(|_| "HEAD".into())
+        .trim()
+        .to_string();
+
+    let (mut ahead, mut behind, mut has_remote) = (0u32, 0u32, false);
+    if let Ok(counts) = run_git(
+        &repo_path,
+        &["rev-list", "--left-right", "--count", "HEAD...@{u}"],
+    ) {
+        has_remote = true;
+        let parts: Vec<&str> = counts.trim().split_whitespace().collect();
+        if parts.len() == 2 {
+            ahead = parts[0].parse().unwrap_or(0);
+            behind = parts[1].parse().unwrap_or(0);
+        }
+    }
+
+    Ok(RepoInfo {
+        branch,
+        ahead,
+        behind,
+        has_remote,
+    })
+}
+
+#[tauri::command]
+fn get_status(repo_path: String) -> Result<Vec<FileEntry>, String> {
+    let out = run_git(&repo_path, &["status", "--porcelain=v1", "-uall"])?;
+    let mut entries = Vec::new();
+
+    for line in out.lines() {
+        let mut chars = line.chars();
+        let index_code = match chars.next() {
+            Some(c) => c,
+            None => continue,
+        };
+        let work_code = match chars.next() {
+            Some(c) => c,
+            None => continue,
+        };
+        if line.len() < 4 {
+            continue;
+        }
+        let path = line[3..].trim();
+
+        let clean_path = path
+            .split(" -> ")
+            .last()
+            .unwrap_or(path)
+            .trim_matches('"')
+            .to_string();
+
+        if index_code == '?' && work_code == '?' {
+            entries.push(FileEntry {
+                path: clean_path,
+                status: "U".into(),
+                staged: false,
+            });
+            continue;
+        }
+
+        if index_code != ' ' {
+            entries.push(FileEntry {
+                path: clean_path.clone(),
+                status: index_code.to_string(),
+                staged: true,
+            });
+        }
+
+        if work_code != ' ' {
+            entries.push(FileEntry {
+                path: clean_path,
+                status: work_code.to_string(),
+                staged: false,
+            });
+        }
+    }
+
+    Ok(entries)
+}
+
+#[tauri::command]
+fn get_commits(repo_path: String, limit: usize) -> Result<Vec<CommitEntry>, String> {
+    if !has_head(&repo_path) {
+        return Ok(Vec::new());
+    }
+
+    let max_arg = format!("-n{limit}");
+    let out = run_git(
+        &repo_path,
+        &[
+            "log",
+            "--all",
+            "--topo-order",
+            &max_arg,
+            "--pretty=format:%H%x1f%h%x1f%P%x1f%an%x1f%cr%x1f%s%x1f%D",
+        ],
+    )?;
+
+    let mut commits = Vec::new();
+    for line in out.lines() {
+        let cols: Vec<&str> = line.split('\x1f').collect();
+        if cols.len() < 7 {
+            continue;
+        }
+        let parents = if cols[2].trim().is_empty() {
+            Vec::new()
+        } else {
+            cols[2].split_whitespace().map(|s| s.to_string()).collect()
+        };
+        commits.push(CommitEntry {
+            hash: cols[0].to_string(),
+            short_hash: cols[1].to_string(),
+            parents,
+            author: cols[3].to_string(),
+            date: cols[4].to_string(),
+            message: cols[5].to_string(),
+            refs: cols[6].to_string(),
+        });
+    }
+
+    Ok(commits)
+}
+
+#[tauri::command]
+fn get_commit_files(repo_path: String, hash: String) -> Result<Vec<FileEntry>, String> {
+    let out = run_git(
+        &repo_path,
+        &[
+            "diff-tree",
+            "--root",
+            "--no-commit-id",
+            "--name-status",
+            "-r",
+            &hash,
+        ],
+    )?;
+    let mut entries = Vec::new();
+    for line in out.lines() {
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() >= 2 {
+            let status = cols[0].chars().next().unwrap_or('M').to_string();
+            let path = cols.last().copied().unwrap_or("").trim().to_string();
+            if !path.is_empty() {
+                entries.push(FileEntry {
+                    path,
+                    status,
+                    staged: true,
+                });
+            }
+        }
+    }
+    Ok(entries)
+}
+
+#[tauri::command]
+fn get_diff(
+    repo_path: String,
+    file_path: String,
+    staged: bool,
+    commit_hash: Option<String>,
+) -> Result<String, String> {
+    if let Some(hash) = commit_hash {
+        return run_git(
+            &repo_path,
+            &["show", "--pretty=format:", &hash, "--", &file_path],
+        );
+    }
+
+    if staged {
+        return run_git(&repo_path, &["diff", "--cached", "--", &file_path]);
+    }
+
+    if is_tracked(&repo_path, &file_path) {
+        return run_git(&repo_path, &["diff", "--", &file_path]);
+    }
+
+    let full_path = std::path::Path::new(&repo_path).join(&file_path);
+    let content = std::fs::read_to_string(full_path)
+        .map_err(|_| "Arquivo binário ou inacessível para diff.".to_string())?;
+    let line_count = content.lines().count();
+    let mut fake_diff = format!("--- /dev/null\n+++ b/{file_path}\n@@ -0,0 +1,{line_count} @@\n");
+    for line in content.lines() {
+        fake_diff.push('+');
+        fake_diff.push_str(line);
+        fake_diff.push('\n');
+    }
+    Ok(fake_diff)
+}
+
+#[tauri::command]
+fn stage_file(repo_path: String, file_path: String) -> Result<(), String> {
+    run_git(&repo_path, &["add", "--", &file_path])?;
+    Ok(())
+}
+
+#[tauri::command]
+fn unstage_file(repo_path: String, file_path: String) -> Result<(), String> {
+    if has_head(&repo_path) {
+        run_git(&repo_path, &["restore", "--staged", "--", &file_path])?;
+    } else {
+        run_git(&repo_path, &["rm", "--cached", "--", &file_path])?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn discard_file(repo_path: String, file_path: String, status: String) -> Result<(), String> {
+    if status == "U" {
+        run_git(&repo_path, &["clean", "-f", "--", &file_path])?;
+    } else {
+        run_git(&repo_path, &["restore", "--", &file_path])?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn stage_all(repo_path: String) -> Result<(), String> {
+    run_git(&repo_path, &["add", "-A"])?;
+    Ok(())
+}
+
+#[tauri::command]
+fn unstage_all(repo_path: String) -> Result<(), String> {
+    if has_head(&repo_path) {
+        run_git(&repo_path, &["restore", "--staged", "."])?;
+    } else {
+        run_git(&repo_path, &["rm", "--cached", "-r", "."])?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn commit_changes(repo_path: String, message: String) -> Result<String, String> {
+    let msg = message.trim();
+    if msg.is_empty() {
+        return Err("A mensagem de commit não pode estar vazia.".into());
+    }
+    let status = run_git(&repo_path, &["status", "--porcelain=v1"])?;
+    if status.trim().is_empty() {
+        return Err("Nenhuma alteração para commitar.".into());
+    }
+    run_git(&repo_path, &["add", "-A"])?;
+    run_git(&repo_path, &["commit", "-m", msg])
+}
+
+#[tauri::command]
+fn git_pull(repo_path: String) -> Result<String, String> {
+    run_git(&repo_path, &["pull"])
+}
+
+#[tauri::command]
+fn git_push(repo_path: String) -> Result<String, String> {
+    run_git(&repo_path, &["push"])
+}
+
+#[tauri::command]
+fn open_file_default(repo_path: String, file_path: String) -> Result<(), String> {
+    let root = Path::new(&repo_path)
+        .canonicalize()
+        .map_err(|_| "Pasta do repositório não encontrada.".to_string())?;
+    let candidate = root.join(&file_path);
+    if !candidate.exists() {
+        return Err("Arquivo não existe mais no disco.".into());
+    }
+    let full_path = candidate
+        .canonicalize()
+        .map_err(|_| "Não foi possível resolver o caminho do arquivo.".to_string())?;
+    if !full_path.starts_with(&root) {
+        return Err("Caminho fora do repositório não é permitido.".into());
+    }
+
+    Command::new("xdg-open")
+        .arg(&full_path)
+        .spawn()
+        .map_err(|e| format!("Falha ao abrir arquivo com o app do sistema (xdg-open): {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+fn open_system_terminal(repo_path: String) -> Result<String, String> {
+    let mut candidates: Vec<String> = Vec::new();
+    if let Ok(env_term) = std::env::var("TERMINAL") {
+        if !env_term.trim().is_empty() {
+            candidates.push(env_term);
+        }
+    }
+    for term in [
+        "kgx",
+        "gnome-terminal",
+        "ptyxis",
+        "kitty",
+        "alacritty",
+        "foot",
+        "wezterm",
+        "xterm",
+    ] {
+        candidates.push(term.to_string());
+    }
+
+    for term in candidates {
+        let mut cmd = Command::new(&term);
+        cmd.current_dir(&repo_path);
+        match term.as_str() {
+            "gnome-terminal" | "kgx" | "ptyxis" => {
+                cmd.arg("--working-directory").arg(&repo_path);
+            }
+            "wezterm" => {
+                cmd.arg("start").arg("--cwd").arg(&repo_path);
+            }
+            _ => {}
+        }
+        if cmd.spawn().is_ok() {
+            return Ok(format!("Terminal aberto ({term})"));
+        }
+    }
+
+    Err("Nenhum emulador de terminal encontrado. Defina a variável $TERMINAL.".into())
+}
+
+fn should_notify_event(repo_root: &Path, event: &Event) -> bool {
+    if matches!(event.kind, EventKind::Access(_) | EventKind::Other) {
+        return false;
+    }
+
+    for path in &event.paths {
+        let rel = match path.strip_prefix(repo_root) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+
+        let mut comps = rel.components().filter_map(|c| match c {
+            Component::Normal(s) => s.to_str(),
+            _ => None,
+        });
+
+        let first = match comps.next() {
+            Some(s) => s,
+            None => continue,
+        };
+
+        if first == ".git" {
+            match comps.next() {
+                Some("HEAD") | Some("index") | Some("refs") => return true,
+                _ => continue,
+            }
+        }
+
+        if rel.components().any(|c| {
+            matches!(
+                c,
+                Component::Normal(s) if s == "target" || s == "node_modules"
+            )
+        }) {
+            continue;
+        }
+
+        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            if name.ends_with(".lock") || name.ends_with('~') {
+                continue;
+            }
+        }
+
+        return true;
+    }
+
+    false
+}
+
+#[tauri::command]
+fn watch_repo(
+    app: AppHandle,
+    state: State<'_, WatcherState>,
+    repo_path: String,
+) -> Result<(), String> {
+    let root = Path::new(&repo_path);
+    if !root.exists() {
+        return Err("Pasta do repositório não encontrada.".into());
+    }
+
+    let (tx, rx) = mpsc::channel::<()>();
+    let root_for_filter = root.to_path_buf();
+    let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
+        if let Ok(event) = res {
+            if should_notify_event(&root_for_filter, &event) {
+                let _ = tx.send(());
+            }
+        }
+    })
+    .map_err(|e| format!("Falha ao iniciar observador de arquivos: {e}"))?;
+
+    watcher
+        .watch(root, RecursiveMode::Recursive)
+        .map_err(|e| format!("Falha ao observar pasta do repositório: {e}"))?;
+
+    let repo_for_emit = repo_path.clone();
+    std::thread::spawn(move || {
+        while rx.recv().is_ok() {
+            loop {
+                match rx.recv_timeout(Duration::from_millis(300)) {
+                    Ok(()) => continue,
+                    Err(mpsc::RecvTimeoutError::Timeout) => break,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+            }
+            let _ = app.emit("repo-changed", &repo_for_emit);
+        }
+    });
+
+    let mut guard = state
+        .0
+        .lock()
+        .map_err(|_| "Falha ao atualizar estado do observador.".to_string())?;
+    *guard = Some(watcher);
+
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(WatcherState(Mutex::new(None)))
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            get_repo_info,
+            get_status,
+            get_commits,
+            get_commit_files,
+            get_diff,
+            stage_file,
+            unstage_file,
+            discard_file,
+            stage_all,
+            unstage_all,
+            commit_changes,
+            git_pull,
+            git_push,
+            open_file_default,
+            open_system_terminal,
+            watch_repo
+        ])
+        .run(tauri::generate_context!())
+        .expect("erro ao iniciar o SimpleGit");
+}

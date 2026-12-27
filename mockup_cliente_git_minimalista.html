@@ -1,0 +1,1389 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SimpleGit — Cliente Git Minimalista</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-app: #0f1117;
+      --bg-panel: #161922;
+      --bg-subpanel: #13161f;
+      --bg-elevated: #1e222e;
+      --bg-hover: #252a38;
+      --border: #2a3040;
+      --tree-guide: #283044;
+      --scroll-thumb: #2c3345;
+      --scroll-thumb-hover: #3b445b;
+      --text-primary: #e6e9f2;
+      --text-secondary: #9aa3b8;
+      --text-muted: #6b7489;
+      --accent: #5b8cff;
+      --accent-hover: #749fff;
+      --working-text: #c4b5fd;
+      --branch-bg: rgba(91, 140, 255, 0.16);
+      --branch-text: #93b4ff;
+      --staged-badge-bg: rgba(91, 140, 255, 0.2);
+      --staged-badge-text: #93b4ff;
+      --row-selected-bg: rgba(91, 140, 255, 0.14);
+      --icon-action-hover: rgba(255, 255, 255, 0.1);
+      --toast-bg: #1e2433;
+      --toast-border: #354059;
+      --add-bg: rgba(46, 160, 67, 0.16);
+      --add-line: rgba(46, 160, 67, 0.28);
+      --add-text: #7ee787;
+      --del-bg: rgba(248, 81, 73, 0.15);
+      --del-line: rgba(248, 81, 73, 0.28);
+      --del-text: #ffa198;
+      --mod-text: #f2cc60;
+    }
+
+    html[data-theme="light"] {
+      --bg-app: #f3f5f9;
+      --bg-panel: #ffffff;
+      --bg-subpanel: #f8f9fc;
+      --bg-elevated: #eef1f7;
+      --bg-hover: #e5eaf3;
+      --border: #d5dce8;
+      --tree-guide: #d2d9e6;
+      --scroll-thumb: #c2cad8;
+      --scroll-thumb-hover: #9aa6bc;
+      --text-primary: #1a2233;
+      --text-secondary: #4a556b;
+      --text-muted: #707c94;
+      --accent: #3b6ef5;
+      --accent-hover: #2d5de0;
+      --working-text: #6d28d9;
+      --branch-bg: rgba(59, 110, 245, 0.12);
+      --branch-text: #2553cc;
+      --staged-badge-bg: rgba(59, 110, 245, 0.14);
+      --staged-badge-text: #2553cc;
+      --row-selected-bg: rgba(59, 110, 245, 0.1);
+      --icon-action-hover: rgba(26, 34, 51, 0.09);
+      --toast-bg: #1e2433;
+      --toast-border: #354059;
+      --add-bg: rgba(26, 127, 55, 0.11);
+      --add-line: rgba(26, 127, 55, 0.22);
+      --add-text: #116329;
+      --del-bg: rgba(207, 34, 46, 0.1);
+      --del-line: rgba(207, 34, 46, 0.2);
+      --del-text: #a40e26;
+      --mod-text: #9a6700;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg-app);
+      color: var(--text-primary);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+
+    .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+
+    /* Scrollbar discreta */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+
+    /* Divisórias redimensionáveis */
+    .resizer {
+      width: 6px;
+      cursor: col-resize;
+      background: transparent;
+      position: relative;
+      flex-shrink: 0;
+      transition: background 0.15s ease;
+    }
+    .resizer::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 2px;
+      width: 2px;
+      background: var(--border);
+      transition: background 0.15s ease;
+    }
+    .resizer:hover::after,
+    .resizer.active::after {
+      background: var(--accent);
+    }
+
+    /* Badges de status */
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      width: 18px;
+      height: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .badge-M { background: rgba(242, 204, 96, 0.15); color: var(--mod-text); }
+    .badge-A { background: rgba(46, 160, 67, 0.18); color: var(--add-text); }
+    .badge-D { background: rgba(248, 81, 73, 0.18); color: var(--del-text); }
+
+    /* Ações inline estilo VS Code (aparecem no hover) */
+    .vscode-row .row-actions {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.12s ease;
+    }
+    .vscode-row:hover .row-actions,
+    .vscode-row.selected .row-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .vscode-section-header .section-actions {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.12s ease;
+    }
+    .vscode-section-header:hover .section-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .icon-action-btn {
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .icon-action-btn:hover {
+      background: var(--icon-action-hover);
+      color: var(--text-primary);
+    }
+
+    /* Linhas guia sutis da árvore de diretórios */
+    .tree-children {
+      position: relative;
+      margin-left: 11px;
+      padding-left: 10px;
+      border-left: 1px solid var(--tree-guide);
+    }
+
+    .vscode-row:hover {
+      background: var(--bg-elevated) !important;
+    }
+    .vscode-row.selected {
+      background: var(--bg-hover) !important;
+    }
+    .vscode-section-header:hover {
+      background: var(--bg-elevated);
+    }
+
+    /* Status discreto de 1 letra à direita (estilo VS Code) */
+    .status-letter {
+      font-size: 11px;
+      font-weight: 700;
+      width: 14px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .status-M { color: var(--mod-text); }
+    .status-A { color: var(--add-text); }
+    .status-D { color: var(--del-text); }
+
+    /* Toast */
+    #toast {
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    #toast.hidden-toast {
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+    }
+
+    /* Mini painel de terminal simulado */
+    #terminal-drawer {
+      transition: height 0.2s ease, opacity 0.2s ease;
+      background: #0b0d12;
+      color: #e6e9f2;
+      border-top: 1px solid #262c3a;
+    }
+    #terminal-drawer.closed {
+      height: 0 !important;
+      opacity: 0;
+      border-top-width: 0;
+      pointer-events: none;
+    }
+    .terminal-action-btn {
+      color: #9aa3b8;
+      border-radius: 5px;
+      padding: 2px 6px;
+      font-size: 11px;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .terminal-action-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+    }
+
+    /* Linhas de diff */
+    .diff-line-add { background: var(--add-bg); }
+    .diff-line-del { background: var(--del-bg); }
+    .diff-line-ctx { background: transparent; }
+    .diff-gutter-add { background: var(--add-line); color: var(--add-text); }
+    .diff-gutter-del { background: var(--del-line); color: var(--del-text); }
+  </style>
+</head>
+<body class="flex flex-col h-screen select-none">
+
+  <!-- BARRA SUPERIOR -->
+  <header class="h-14 px-4 flex items-center justify-between gap-3 shrink-0" style="background: var(--bg-panel); border-bottom: 1px solid var(--border);">
+    <div class="flex items-center gap-3 min-w-0">
+      <!-- Ícone do app -->
+      <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background: linear-gradient(135deg, #5b8cff, #8b5cf6);">
+        <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="18" cy="18" r="3"></circle>
+          <circle cx="6" cy="6" r="3"></circle>
+          <path d="M6 21V9a9 9 0 0 0 9 9"></path>
+        </svg>
+      </div>
+
+      <!-- Nome do repositório -->
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-sm truncate">meu-site-pessoal</span>
+          <span class="text-xs px-2 py-0.5 rounded-full flex items-center gap-1.5" style="background: var(--bg-elevated); color: var(--text-secondary); border: 1px solid var(--border);">
+            <svg class="w-3 h-3" style="color: #7ee787;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <line x1="6" y1="3" x2="6" y2="15"></line>
+              <circle cx="18" cy="6" r="3"></circle>
+              <circle cx="6" cy="18" r="3"></circle>
+              <path d="M18 9a9 9 0 0 1-9 9"></path>
+            </svg>
+            main
+          </span>
+        </div>
+        <div id="sync-status" class="text-[11px] flex items-center gap-1.5" style="color: var(--text-secondary);">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          Sincronizado com origin/main
+        </div>
+      </div>
+    </div>
+
+    <!-- Ações principais -->
+    <div class="flex items-center gap-2 shrink-0">
+      <button id="btn-theme" title="Alternar tema claro / escuro" class="px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition" style="background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-primary);">
+        <span id="theme-icon" class="inline-flex items-center justify-center"></span>
+        <span id="theme-label" class="hidden sm:inline">Claro</span>
+      </button>
+
+      <button id="btn-terminal" title="Abrir terminal do sistema no diretório do repositório" class="px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition" style="background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-primary);">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="4 17 10 11 4 5"></polyline>
+          <line x1="12" y1="19" x2="20" y2="19"></line>
+        </svg>
+        <span class="hidden sm:inline">Terminal</span>
+      </button>
+
+      <button id="btn-pull" class="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition" style="background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-primary);">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 5v14M5 12l7 7 7-7"></path>
+        </svg>
+        Pull
+      </button>
+
+      <button id="btn-push" class="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition" style="background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-primary);">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 19V5M5 12l7-7 7 7"></path>
+        </svg>
+        Push
+        <span id="push-count" class="hidden ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-500/20 text-blue-300">0</span>
+      </button>
+
+      <button id="btn-new-commit" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition text-white" style="background: var(--accent);">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+          <path d="M12 5v14M5 12h14"></path>
+        </svg>
+        Novo Commit
+      </button>
+    </div>
+  </header>
+
+  <!-- ÁREA PRINCIPAL: 3 COLUNAS REDIMENSIONÁVEIS -->
+  <main id="workspace" class="flex-1 flex min-h-0 overflow-hidden">
+
+    <!-- COLUNA 1: ARQUIVOS + ÁREA DE COMMIT -->
+    <section id="pane-left" class="flex flex-col min-w-[220px] min-h-0" style="width: 24%; background: var(--bg-panel);">
+      <div class="h-10 px-3 flex items-center justify-between shrink-0" style="border-bottom: 1px solid var(--border);">
+        <span id="left-title" class="text-xs font-semibold uppercase tracking-wide" style="color: var(--text-secondary);">Mudanças Locais</span>
+        <span id="files-count" class="text-[11px] px-1.5 py-0.5 rounded-md" style="background: var(--bg-elevated); color: var(--text-secondary);">0</span>
+      </div>
+
+      <!-- Lista de arquivos -->
+      <div id="file-list" class="flex-1 overflow-y-auto p-2 space-y-1"></div>
+
+      <!-- Área simples de commit (visível ao selecionar Mudanças Locais ou sempre acessível) -->
+      <div id="commit-box" class="p-3 shrink-0 space-y-2" style="border-top: 1px solid var(--border); background: var(--bg-subpanel);">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-medium" style="color: var(--text-secondary);">Mensagem do commit</span>
+          <span id="staged-indicator" class="text-[11px]" style="color: var(--text-muted);">0 selecionados</span>
+        </div>
+        <input
+          id="commit-title"
+          type="text"
+          placeholder="Resumo (ex.: corrige cor do botão)"
+          class="w-full px-2.5 py-1.5 rounded-lg text-xs outline-none select-text transition"
+          style="background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-primary);"
+        />
+        <textarea
+          id="commit-desc"
+          rows="2"
+          placeholder="Descrição opcional..."
+          class="w-full px-2.5 py-1.5 rounded-lg text-xs outline-none resize-none select-text transition"
+          style="background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-primary);"
+        ></textarea>
+        <button
+          id="btn-commit"
+          class="w-full py-2 rounded-lg text-xs font-semibold text-white transition flex items-center justify-center gap-1.5"
+          style="background: var(--accent);"
+        >
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+          Comitar
+        </button>
+      </div>
+    </section>
+
+    <!-- DIVISÓRIA 1 -->
+    <div id="resizer-1" class="resizer"></div>
+
+    <!-- COLUNA 2: ÁRVORE / GRAFO DE COMMITS -->
+    <section id="pane-middle" class="flex flex-col min-w-[260px] min-h-0" style="width: 34%; background: var(--bg-app);">
+      <div class="h-10 px-3 flex items-center justify-between shrink-0" style="background: var(--bg-panel); border-bottom: 1px solid var(--border);">
+        <span class="text-xs font-semibold uppercase tracking-wide" style="color: var(--text-secondary);">Histórico de Commits</span>
+        <span class="text-[11px]" style="color: var(--text-muted);">Clique para inspecionar</span>
+      </div>
+
+      <div id="graph-container" class="flex-1 overflow-y-auto relative">
+        <!-- SVG e linhas renderizados via JS -->
+      </div>
+    </section>
+
+    <!-- DIVISÓRIA 2 -->
+    <div id="resizer-2" class="resizer"></div>
+
+    <!-- COLUNA 3: VISUALIZADOR DE DIFF -->
+    <section id="pane-right" class="flex flex-col flex-1 min-w-[280px] min-h-0" style="background: var(--bg-panel);">
+      <div class="h-10 px-3 flex items-center justify-between gap-2 shrink-0" style="border-bottom: 1px solid var(--border);">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="diff-badge" class="badge badge-M">M</span>
+          <span id="diff-filename" class="mono text-xs font-medium truncate" style="color: var(--text-primary);">Selecione um arquivo</span>
+        </div>
+
+        <!-- Alternador Inline / Lado a lado -->
+        <div class="flex items-center p-0.5 rounded-lg shrink-0" style="background: var(--bg-elevated); border: 1px solid var(--border);">
+          <button id="mode-inline" class="px-2.5 py-1 rounded-md text-[11px] font-medium transition">Inline</button>
+          <button id="mode-split" class="px-2.5 py-1 rounded-md text-[11px] font-medium transition">Lado a lado</button>
+        </div>
+      </div>
+
+      <div id="diff-stats" class="px-3 py-1.5 text-[11px] flex items-center gap-3 shrink-0" style="border-bottom: 1px solid var(--border); background: var(--bg-subpanel); color: var(--text-secondary);">
+        <span id="stat-add" style="color: var(--add-text);">+0</span>
+        <span id="stat-del" style="color: var(--del-text);">-0</span>
+        <span id="stat-context" style="color: var(--text-muted);">Visualizando alterações</span>
+      </div>
+
+      <div id="diff-viewer" class="flex-1 overflow-auto mono text-xs leading-6 select-text"></div>
+    </section>
+
+  </main>
+
+  <!-- MINI PAINEL DE TERMINAL DO SISTEMA (SIMULAÇÃO) -->
+  <section id="terminal-drawer" class="closed h-40 shrink-0 flex flex-col overflow-hidden">
+    <div class="h-8 px-3 flex items-center justify-between shrink-0" style="background: #13161f; border-bottom: 1px solid #262c3a;">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="mono text-[11px] font-semibold text-emerald-400">&gt;_</span>
+        <span class="text-[11px] font-medium text-slate-200 truncate">Terminal do Sistema</span>
+        <span class="mono text-[10px] px-1.5 py-0.5 rounded truncate hidden sm:inline" style="background: rgba(255,255,255,0.06); color: #9aa3b8;">~/projetos/meu-site-pessoal</span>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-terminal-clear" class="terminal-action-btn" title="Fechar painel">Fechar</button>
+      </div>
+    </div>
+    <div class="flex-1 overflow-y-auto p-3 mono text-[11px] leading-5 space-y-1 select-text">
+      <div style="color: #6b7489;"># Comando disparado pelo backend Rust (Tauri) no Arch Linux:</div>
+      <div>
+        <span style="color: #7ee787;">$</span>
+        <span style="color: #e6e9f2;"> cd ~/projetos/meu-site-pessoal &amp;&amp; $TERMINAL</span>
+      </div>
+      <div style="color: #93b4ff;">[info] Em produção (Tauri), o Rust abre seu terminal nativo (ex.: kitty, alacritty, ghostty ou gnome-terminal) já na pasta do repositório.</div>
+      <div>
+        <span style="color: #7ee787;">~/projetos/meu-site-pessoal</span>
+        <span style="color: #c4b5fd;"> (main)</span>
+        <span style="color: #e6e9f2;"> $ </span>
+        <span class="inline-block w-2 h-3.5 align-middle" style="background: #e6e9f2; opacity: 0.75;"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- TOAST DE FEEDBACK -->
+  <div id="toast" class="hidden-toast fixed bottom-5 right-5 px-4 py-2.5 rounded-xl text-xs font-medium shadow-2xl flex items-center gap-2 z-50" style="background: var(--toast-bg); border: 1px solid var(--toast-border); color: #e6e9f2;">
+    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toast-msg">Ação realizada</span>
+  </div>
+
+  <script>
+    /* ============================
+       DADOS FICTÍCIOS REALISTAS
+    ============================ */
+    const BRANCH_COLORS = ['#5b8cff', '#3fb950', '#d2a8ff', '#f2cc60'];
+
+    let pendingPushCount = 0;
+
+    let commits = [
+      {
+        id: 'WORKING',
+        isWorking: true,
+        hash: 'local',
+        message: 'Mudanças locais pendentes',
+        author: 'Você',
+        time: 'agora',
+        lane: 0,
+        branch: null,
+        parents: ['a8f31c2'],
+        files: [
+          {
+            path: 'src/components/CommitGraph.js',
+            status: 'M',
+            staged: true,
+            diff: [
+              { type: 'ctx', old: 12, new: 12, text: 'export function drawCommitNode(ctx, x, y, color) {' },
+              { type: 'del', old: 13, new: null, text: '  const radius = 4;' },
+              { type: 'add', old: null, new: 13, text: '  const radius = 4.8;' },
+              { type: 'ctx', old: 14, new: 14, text: '  ctx.beginPath();' },
+              { type: 'ctx', old: 15, new: 15, text: '  ctx.arc(x, y, radius, 0, Math.PI * 2);' },
+              { type: 'del', old: 16, new: null, text: '  ctx.fillStyle = color;' },
+              { type: 'add', old: null, new: 16, text: '  ctx.fillStyle = color;' },
+              { type: 'add', old: null, new: 17, text: '  ctx.strokeStyle = "#0f1117";' },
+              { type: 'add', old: null, new: 18, text: '  ctx.lineWidth = 1.8;' },
+              { type: 'ctx', old: 17, new: 19, text: '  ctx.fill();' },
+              { type: 'ctx', old: 18, new: 20, text: '}' }
+            ]
+          },
+          {
+            path: 'src/components/DiffViewer.js',
+            status: 'M',
+            staged: true,
+            diff: [
+              { type: 'ctx', old: 1, new: 1, text: 'export function renderDiffLine(line, mode = "inline") {' },
+              { type: 'del', old: 2, new: null, text: '  const showGutter = false;' },
+              { type: 'add', old: null, new: 2, text: '  const showGutter = true;' },
+              { type: 'add', old: null, new: 3, text: '  const prefix = line.type === "add" ? "+" : line.type === "del" ? "-" : " ";' },
+              { type: 'ctx', old: 3, new: 4, text: '  return { mode, showGutter, content: line.text };' },
+              { type: 'ctx', old: 4, new: 5, text: '}' }
+            ]
+          },
+          {
+            path: 'src/styles/theme.css',
+            status: 'M',
+            staged: true,
+            diff: [
+              { type: 'ctx', old: 1, new: 1, text: ':root {' },
+              { type: 'del', old: 2, new: null, text: '  --bg-app: #111318;' },
+              { type: 'add', old: null, new: 2, text: '  --bg-app: #0f1117;' },
+              { type: 'add', old: null, new: 3, text: '  --cor-primaria: #5b8cff;' },
+              { type: 'ctx', old: 3, new: 4, text: '  --border: #2a3040;' },
+              { type: 'ctx', old: 4, new: 5, text: '}' }
+            ]
+          },
+          {
+            path: 'assets/icons/logo.svg',
+            status: 'A',
+            staged: true,
+            diff: [
+              { type: 'add', old: null, new: 1, text: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' },
+              { type: 'add', old: null, new: 2, text: '  <circle cx="6" cy="6" r="3" fill="#5b8cff" />' },
+              { type: 'add', old: null, new: 3, text: '  <circle cx="18" cy="18" r="3" fill="#8b5cf6" />' },
+              { type: 'add', old: null, new: 4, text: '  <path d="M6 9v6a6 6 0 0 0 6 6h3" stroke="#e6e9f2" stroke-width="2" fill="none" />' },
+              { type: 'add', old: null, new: 5, text: '</svg>' }
+            ]
+          },
+          {
+            path: 'package.json',
+            status: 'M',
+            staged: false,
+            diff: [
+              { type: 'ctx', old: 1, new: 1, text: '{' },
+              { type: 'ctx', old: 2, new: 2, text: '  "name": "git-simples-desktop",' },
+              { type: 'del', old: 3, new: null, text: '  "version": "0.1.0",' },
+              { type: 'add', old: null, new: 3, text: '  "version": "0.2.0",' },
+              { type: 'ctx', old: 4, new: 4, text: '  "scripts": {' },
+              { type: 'ctx', old: 5, new: 5, text: '    "dev": "vite"' },
+              { type: 'ctx', old: 6, new: 6, text: '  }' },
+              { type: 'ctx', old: 7, new: 7, text: '}' }
+            ]
+          },
+          {
+            path: 'README.md',
+            status: 'D',
+            staged: false,
+            diff: [
+              { type: 'del', old: 1, new: null, text: '# Documentação antiga' },
+              { type: 'del', old: 2, new: null, text: '' },
+              { type: 'del', old: 3, new: null, text: 'Este arquivo será substituído pelo novo guia de instalação no Arch Linux.' }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'a8f31c2',
+        hash: 'a8f31c2',
+        message: 'Merge da branch feat/modo-escuro',
+        author: 'Lucas Andrade',
+        time: 'há 2h',
+        lane: 0,
+        branch: 'main',
+        parents: ['91d04b7', 'c4e92a1'],
+        files: [
+          {
+            path: 'src/App.jsx',
+            status: 'M',
+            diff: [
+              { type: 'ctx', old: 1, new: 1, text: 'import { ThemeProvider } from "./theme";' },
+              { type: 'del', old: 2, new: null, text: 'const defaultTheme = "light";' },
+              { type: 'add', old: null, new: 2, text: 'const defaultTheme = "dark";' },
+              { type: 'ctx', old: 3, new: 3, text: 'export default function App() {' },
+              { type: 'add', old: null, new: 4, text: '  return <ThemeProvider mode={defaultTheme} />;' },
+              { type: 'ctx', old: 5, new: 5, text: '}' }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'c4e92a1',
+        hash: 'c4e92a1',
+        message: 'feat: ajusta contraste da paleta escura',
+        author: 'Lucas Andrade',
+        time: 'há 3h',
+        lane: 1,
+        branch: 'feat/modo-escuro',
+        parents: ['91d04b7'],
+        files: [
+          {
+            path: 'src/theme.js',
+            status: 'M',
+            diff: [
+              { type: 'ctx', old: 4, new: 4, text: 'export const darkPalette = {' },
+              { type: 'del', old: 5, new: null, text: '  surface: "#000000",' },
+              { type: 'add', old: null, new: 5, text: '  surface: "#161922",' },
+              { type: 'add', old: null, new: 6, text: '  border: "#2a3040",' },
+              { type: 'ctx', old: 7, new: 7, text: '};' }
+            ]
+          }
+        ]
+      },
+      {
+        id: '91d04b7',
+        hash: '91d04b7',
+        message: 'fix: corrige rolagem no menu mobile',
+        author: 'Mariana Souza',
+        time: 'ontem',
+        lane: 0,
+        branch: null,
+        parents: ['77b10e3'],
+        files: [
+          {
+            path: 'src/components/Menu.css',
+            status: 'M',
+            diff: [
+              { type: 'ctx', old: 18, new: 18, text: '.menu-drawer {' },
+              { type: 'del', old: 19, new: null, text: '  overflow: hidden;' },
+              { type: 'add', old: null, new: 19, text: '  overflow-y: auto;' },
+              { type: 'add', old: null, new: 20, text: '  -webkit-overflow-scrolling: touch;' },
+              { type: 'ctx', old: 21, new: 21, text: '}' }
+            ]
+          }
+        ]
+      },
+      {
+        id: '77b10e3',
+        hash: '77b10e3',
+        message: 'chore: adiciona README em português',
+        author: 'Mariana Souza',
+        time: 'há 3 dias',
+        lane: 0,
+        branch: null,
+        parents: ['3e22f09'],
+        files: [
+          {
+            path: 'README.md',
+            status: 'A',
+            diff: [
+              { type: 'add', old: null, new: 1, text: '# Meu Site Pessoal' },
+              { type: 'add', old: null, new: 2, text: '' },
+              { type: 'add', old: null, new: 3, text: 'Projeto simples feito para portfólio.' },
+              { type: 'add', old: null, new: 4, text: 'Rode `npm run dev` para iniciar.' }
+            ]
+          }
+        ]
+      },
+      {
+        id: '3e22f09',
+        hash: '3e22f09',
+        message: 'commit inicial',
+        author: 'Lucas Andrade',
+        time: 'há 5 dias',
+        lane: 0,
+        branch: null,
+        parents: [],
+        files: [
+          {
+            path: 'package.json',
+            status: 'A',
+            diff: [
+              { type: 'add', old: null, new: 1, text: '{' },
+              { type: 'add', old: null, new: 2, text: '  "name": "meu-site-pessoal",' },
+              { type: 'add', old: null, new: 3, text: '  "version": "1.0.0"' },
+              { type: 'add', old: null, new: 4, text: '}' }
+            ]
+          }
+        ]
+      }
+    ];
+
+    /* ============================
+       ESTADO DA UI
+    ============================ */
+    let selectedCommitId = 'WORKING';
+    let selectedFilePath = commits[0].files[0].path;
+    let diffMode = 'inline'; // 'inline' | 'split'
+    let currentTheme = 'dark'; // 'dark' | 'light'
+    const expandedFolders = new Set(['src', 'src/components', 'src/styles', 'assets', 'assets/icons']);
+    const expandedSections = { staged: true, changes: true };
+
+    function applyTheme(theme) {
+      currentTheme = theme;
+      document.documentElement.setAttribute('data-theme', theme);
+      const iconEl = document.getElementById('theme-icon');
+      const labelEl = document.getElementById('theme-label');
+      if (theme === 'dark') {
+        // Mostra sol para indicar troca para claro
+        iconEl.innerHTML = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg>`;
+        labelEl.textContent = 'Claro';
+      } else {
+        // Mostra lua para indicar troca para escuro
+        iconEl.innerHTML = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>`;
+        labelEl.textContent = 'Escuro';
+      }
+      renderGraph();
+      renderFileList();
+      renderDiff();
+    }
+
+    /* ============================
+       FUNÇÕES AUXILIARES
+    ============================ */
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function getCommitById(id) {
+      return commits.find(c => c.id === id) || commits[0];
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      toast.classList.remove('hidden-toast');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('hidden-toast'), 2600);
+    }
+
+    function updateSyncUI() {
+      const statusEl = document.getElementById('sync-status');
+      const pushBadge = document.getElementById('push-count');
+      if (pendingPushCount > 0) {
+        statusEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> ${pendingPushCount} commit(s) aguardando Push`;
+        pushBadge.textContent = pendingPushCount;
+        pushBadge.classList.remove('hidden');
+      } else {
+        statusEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Sincronizado com origin/main`;
+        pushBadge.classList.add('hidden');
+      }
+    }
+
+    /* ============================
+       RENDER: COLUNA 1 (ÁRVORE ESTILO VS CODE)
+    ============================ */
+    function getFileIconSvg(fileName) {
+      const ext = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '';
+      const isLight = currentTheme === 'light';
+      let color = isLight ? '#5b667d' : '#8b95ad';
+      let label = '';
+
+      if (ext === 'js' || ext === 'jsx') { color = isLight ? '#b07a00' : '#f2cc60'; label = 'JS'; }
+      else if (ext === 'ts' || ext === 'tsx') { color = isLight ? '#2553cc' : '#5b8cff'; label = 'TS'; }
+      else if (ext === 'css') { color = isLight ? '#0969da' : '#79c0ff'; label = '#'; }
+      else if (ext === 'json') { color = isLight ? '#9a6700' : '#e3b341'; label = '{}'; }
+      else if (ext === 'svg') { color = isLight ? '#7c3aed' : '#d2a8ff'; label = 'S'; }
+      else if (ext === 'md') { color = isLight ? '#4a556b' : '#9aa3b8'; label = 'M'; }
+
+      if (label) {
+        return `<span class="mono inline-flex items-center justify-center w-4 h-4 text-[9px] font-bold shrink-0" style="color: ${color};">${label}</span>`;
+      }
+      return `<svg class="w-3.5 h-3.5 shrink-0" style="color: ${color};" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
+    }
+
+    function buildFileTree(files) {
+      const root = { name: '', path: '', folders: {}, files: [] };
+      files.forEach(file => {
+        const parts = file.path.split('/');
+        let current = root;
+        for (let i = 0; i < parts.length - 1; i++) {
+          const part = parts[i];
+          const folderPath = current.path ? `${current.path}/${part}` : part;
+          if (!current.folders[part]) {
+            current.folders[part] = { name: part, path: folderPath, folders: {}, files: [] };
+          }
+          current = current.folders[part];
+        }
+        current.files.push({ ...file, fileName: parts[parts.length - 1], ref: file });
+      });
+      return root;
+    }
+
+    function renderTreeNode(node, commit, container, sectionKey) {
+      const folderNames = Object.keys(node.folders).sort((a, b) => a.localeCompare(b));
+      folderNames.forEach(name => {
+        const folder = node.folders[name];
+        const key = `${sectionKey}:${folder.path}`;
+        const isExpanded = expandedFolders.has(folder.path) || expandedFolders.has(key);
+
+        const row = document.createElement('div');
+        row.className = 'vscode-row flex items-center gap-1.5 px-1.5 py-1 rounded-md cursor-pointer transition';
+
+        // Chevron discreto
+        const chevron = document.createElement('span');
+        chevron.className = 'w-4 h-4 flex items-center justify-center shrink-0 transition-transform duration-150';
+        chevron.style.color = 'var(--text-muted)';
+        chevron.style.transform = isExpanded ? 'rotate(90deg)' : 'rotate(0deg)';
+        chevron.innerHTML = `
+          <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        `;
+        row.appendChild(chevron);
+
+        // Ícone de pasta (aberta/fechada)
+        const folderIcon = document.createElement('span');
+        folderIcon.className = 'shrink-0';
+        folderIcon.style.color = isExpanded ? 'var(--accent)' : 'var(--text-muted)';
+        folderIcon.innerHTML = isExpanded
+          ? `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4l2 2h9a2 2 0 0 1 2 2v1"></path><path d="M5 19h14a2 2 0 0 0 1.9-1.37L22 12H7l-1.9 5.63A2 2 0 0 0 5 19z"></path></svg>`
+          : `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path></svg>`;
+        row.appendChild(folderIcon);
+
+        // Nome da pasta
+        const label = document.createElement('span');
+        label.className = 'text-xs truncate flex-1';
+        label.style.color = 'var(--text-primary)';
+        label.textContent = folder.name;
+        row.appendChild(label);
+
+        row.addEventListener('click', () => {
+          if (expandedFolders.has(folder.path)) {
+            expandedFolders.delete(folder.path);
+          } else {
+            expandedFolders.add(folder.path);
+          }
+          renderFileList();
+        });
+
+        container.appendChild(row);
+
+        if (isExpanded) {
+          const childrenBox = document.createElement('div');
+          childrenBox.className = 'tree-children space-y-0.5 mt-0.5';
+          renderTreeNode(folder, commit, childrenBox, sectionKey);
+          container.appendChild(childrenBox);
+        }
+      });
+
+      const sortedFiles = [...node.files].sort((a, b) => a.fileName.localeCompare(b.fileName));
+      sortedFiles.forEach(item => {
+        const file = item.ref;
+        const isSelected = file.path === selectedFilePath;
+
+        const row = document.createElement('div');
+        row.className = `vscode-row flex items-center gap-1.5 px-2 py-1 rounded-md cursor-pointer transition ${isSelected ? 'selected' : ''}`;
+        row.style.background = isSelected ? 'var(--bg-hover)' : 'transparent';
+
+        // Ícone por extensão do arquivo
+        const iconWrap = document.createElement('span');
+        iconWrap.className = 'inline-flex items-center justify-center shrink-0';
+        iconWrap.innerHTML = getFileIconSvg(item.fileName);
+        row.appendChild(iconWrap);
+
+        // Nome do arquivo
+        const nameEl = document.createElement('span');
+        nameEl.className = 'text-xs truncate flex-1';
+        nameEl.style.color = file.status === 'D' ? 'var(--del-text)' : (file.status === 'A' ? 'var(--add-text)' : 'var(--text-primary)');
+        nameEl.style.textDecoration = file.status === 'D' ? 'line-through' : 'none';
+        nameEl.textContent = item.fileName;
+        row.appendChild(nameEl);
+
+        // Botões de ação inline em hover (apenas em Mudanças Locais)
+        if (commit.isWorking) {
+          const actions = document.createElement('div');
+          actions.className = 'row-actions flex items-center gap-0.5 shrink-0';
+
+          // Reverter / descartar
+          const discardBtn = document.createElement('button');
+          discardBtn.className = 'icon-action-btn';
+          discardBtn.title = 'Descartar alterações';
+          discardBtn.innerHTML = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>`;
+          discardBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            commit.files = commit.files.filter(f => f.path !== file.path);
+            if (selectedFilePath === file.path) {
+              selectedFilePath = commit.files.length ? commit.files[0].path : null;
+            }
+            renderFileList();
+            renderDiff();
+            showToast(`Alterações descartadas em ${item.fileName}`);
+          });
+          actions.appendChild(discardBtn);
+
+          // Stage (+) ou Unstage (-)
+          const toggleBtn = document.createElement('button');
+          toggleBtn.className = 'icon-action-btn';
+          toggleBtn.title = file.staged ? 'Remover de Staged (-)' : 'Preparar alteração (+)';
+          toggleBtn.innerHTML = file.staged
+            ? `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"></line></svg>`
+            : `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>`;
+          toggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            file.staged = !file.staged;
+            renderFileList();
+            showToast(file.staged ? `${item.fileName} movido para Staged.` : `${item.fileName} devolvido para Changes.`);
+          });
+          actions.appendChild(toggleBtn);
+
+          row.appendChild(actions);
+        }
+
+        // Badge discreto de 1 letra à direita (M / A / D)
+        const statusEl = document.createElement('span');
+        statusEl.className = `status-letter status-${file.status}`;
+        statusEl.textContent = file.status;
+        statusEl.title = file.status === 'M' ? 'Modificado' : file.status === 'A' ? 'Adicionado' : 'Removido';
+        row.appendChild(statusEl);
+
+        row.addEventListener('click', () => {
+          selectedFilePath = file.path;
+          renderFileList();
+          renderDiff();
+        });
+
+        container.appendChild(row);
+      });
+    }
+
+    function renderWorkingSection(title, files, sectionKey, isStaged, commit, parentEl) {
+      const sectionWrap = document.createElement('div');
+      sectionWrap.className = 'mb-1.5';
+
+      const isExpanded = expandedSections[sectionKey];
+
+      const header = document.createElement('div');
+      header.className = 'vscode-section-header flex items-center gap-1 px-1.5 py-1 rounded-md cursor-pointer transition';
+
+      const chevron = document.createElement('span');
+      chevron.className = 'w-4 h-4 flex items-center justify-center shrink-0 transition-transform duration-150';
+      chevron.style.color = 'var(--text-muted)';
+      chevron.style.transform = isExpanded ? 'rotate(90deg)' : 'rotate(0deg)';
+      chevron.innerHTML = `<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>`;
+      header.appendChild(chevron);
+
+      const label = document.createElement('span');
+      label.className = 'text-[11px] font-semibold uppercase tracking-wide flex-1 truncate';
+      label.style.color = 'var(--text-secondary)';
+      label.textContent = title;
+      header.appendChild(label);
+
+      // Ações de grupo em hover (+ / -)
+      if (files.length > 0) {
+        const actions = document.createElement('div');
+        actions.className = 'section-actions flex items-center gap-0.5 shrink-0';
+
+        const bulkBtn = document.createElement('button');
+        bulkBtn.className = 'icon-action-btn';
+        bulkBtn.title = isStaged ? 'Remover todos de Staged' : 'Preparar todos os arquivos';
+        bulkBtn.innerHTML = isStaged
+          ? `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"></line></svg>`
+          : `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>`;
+        bulkBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          files.forEach(f => { f.staged = !isStaged; });
+          renderFileList();
+          showToast(isStaged ? 'Todos os arquivos removidos de Staged.' : 'Todos os arquivos preparados para commit.');
+        });
+        actions.appendChild(bulkBtn);
+        header.appendChild(actions);
+      }
+
+      const countBadge = document.createElement('span');
+      countBadge.className = 'text-[10px] px-1.5 py-0.2 rounded-full font-semibold shrink-0';
+      countBadge.style.background = isStaged ? 'var(--staged-badge-bg)' : 'var(--bg-elevated)';
+      countBadge.style.color = isStaged ? 'var(--staged-badge-text)' : 'var(--text-secondary)';
+      countBadge.textContent = files.length;
+      header.appendChild(countBadge);
+
+      header.addEventListener('click', () => {
+        expandedSections[sectionKey] = !expandedSections[sectionKey];
+        renderFileList();
+      });
+
+      sectionWrap.appendChild(header);
+
+      if (isExpanded) {
+        const body = document.createElement('div');
+        body.className = 'mt-0.5 space-y-0.5';
+        if (files.length === 0) {
+          body.innerHTML = `<div class="pl-6 py-1.5 text-[11px]" style="color: var(--text-muted);">Nenhum arquivo</div>`;
+        } else {
+          const tree = buildFileTree(files);
+          renderTreeNode(tree, commit, body, sectionKey);
+        }
+        sectionWrap.appendChild(body);
+      }
+
+      parentEl.appendChild(sectionWrap);
+    }
+
+    function renderFileList() {
+      const commit = getCommitById(selectedCommitId);
+      const listEl = document.getElementById('file-list');
+      const titleEl = document.getElementById('left-title');
+      const countEl = document.getElementById('files-count');
+      const commitBox = document.getElementById('commit-box');
+      const stagedEl = document.getElementById('staged-indicator');
+
+      titleEl.textContent = commit.isWorking ? 'Mudanças Locais' : `Arquivos (${commit.hash})`;
+      countEl.textContent = commit.files.length;
+
+      if (commit.isWorking) {
+        commitBox.classList.remove('hidden');
+        const stagedFiles = commit.files.filter(f => f.staged);
+        const unstagedFiles = commit.files.filter(f => !f.staged);
+        stagedEl.textContent = `${stagedFiles.length} em Staged`;
+
+        listEl.innerHTML = '';
+        if (commit.files.length === 0) {
+          listEl.innerHTML = `
+            <div class="p-4 text-center text-xs" style="color: var(--text-muted);">
+              Nenhuma alteração pendente. Tudo limpo!
+            </div>`;
+          return;
+        }
+
+        renderWorkingSection('Alterações Preparadas', stagedFiles, 'staged', true, commit, listEl);
+        renderWorkingSection('Alterações', unstagedFiles, 'changes', false, commit, listEl);
+        return;
+      }
+
+      commitBox.classList.add('hidden');
+      if (commit.files.length === 0) {
+        listEl.innerHTML = `
+          <div class="p-4 text-center text-xs" style="color: var(--text-muted);">
+            Nenhum arquivo alterado neste commit.
+          </div>`;
+        return;
+      }
+
+      listEl.innerHTML = '';
+      const tree = buildFileTree(commit.files);
+      const treeContainer = document.createElement('div');
+      treeContainer.className = 'space-y-0.5';
+      renderTreeNode(tree, commit, treeContainer, 'commit');
+      listEl.appendChild(treeContainer);
+    }
+
+    /* ============================
+       RENDER: COLUNA 2 (GRAFO SVG)
+    ============================ */
+    function renderGraph() {
+      const container = document.getElementById('graph-container');
+      const rowHeight = 52;
+      const laneWidth = 18;
+      const padLeft = 22;
+      const totalHeight = commits.length * rowHeight;
+
+      const indexById = {};
+      commits.forEach((c, idx) => indexById[c.id] = idx);
+
+      // Monta paths SVG conectando cada commit aos seus pais
+      let pathsSvg = '';
+      let nodesSvg = '';
+
+      commits.forEach((c, idx) => {
+        const cx = padLeft + c.lane * laneWidth;
+        const cy = idx * rowHeight + rowHeight / 2;
+        const color = c.isWorking ? '#8b5cf6' : BRANCH_COLORS[c.lane % BRANCH_COLORS.length];
+
+        c.parents.forEach(pid => {
+          const pIdx = indexById[pid];
+          if (pIdx === undefined) return;
+          const parent = commits[pIdx];
+          const px = padLeft + parent.lane * laneWidth;
+          const py = pIdx * rowHeight + rowHeight / 2;
+          const strokeColor = parent.lane > c.lane ? BRANCH_COLORS[parent.lane % BRANCH_COLORS.length] : color;
+
+          if (cx === px) {
+            pathsSvg += `<line x1="${cx}" y1="${cy}" x2="${px}" y2="${py}" stroke="${strokeColor}" stroke-width="2" stroke-opacity="0.85" />`;
+          } else {
+            const midY = cy + rowHeight * 0.55;
+            pathsSvg += `<path d="M ${cx} ${cy} C ${cx} ${midY}, ${px} ${midY}, ${px} ${py}" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-opacity="0.85" />`;
+          }
+        });
+
+        if (c.isWorking) {
+          nodesSvg += `<circle cx="${cx}" cy="${cy}" r="5.5" fill="var(--bg-app)" stroke="${color}" stroke-width="2.2" stroke-dasharray="2.5 2" />`;
+        } else {
+          nodesSvg += `<circle cx="${cx}" cy="${cy}" r="4.8" fill="${color}" stroke="var(--bg-app)" stroke-width="1.8" />`;
+        }
+      });
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'relative';
+      wrapper.style.height = `${totalHeight}px`;
+
+      wrapper.innerHTML = `
+        <svg class="absolute top-0 left-0 pointer-events-none" width="76" height="${totalHeight}">
+          ${pathsSvg}
+          ${nodesSvg}
+        </svg>
+      `;
+
+      commits.forEach((c, idx) => {
+        const isSelected = c.id === selectedCommitId;
+        const row = document.createElement('div');
+        row.className = 'absolute left-0 right-0 flex items-center pr-3 cursor-pointer transition';
+        row.style.top = `${idx * rowHeight}px`;
+        row.style.height = `${rowHeight}px`;
+        row.style.paddingLeft = '64px';
+        row.style.background = isSelected ? 'var(--row-selected-bg)' : 'transparent';
+        row.style.borderLeft = isSelected ? '2px solid var(--accent)' : '2px solid transparent';
+
+        row.innerHTML = `
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-medium truncate" style="color: ${c.isWorking ? 'var(--working-text)' : 'var(--text-primary)'};">
+                ${escapeHtml(c.message)}
+              </span>
+              ${c.branch ? `<span class="text-[10px] px-1.5 py-0.2 rounded font-medium shrink-0" style="background: var(--branch-bg); color: var(--branch-text);">${escapeHtml(c.branch)}</span>` : ''}
+            </div>
+            <div class="flex items-center gap-2 text-[11px] mt-0.5" style="color: var(--text-muted);">
+              <span class="mono">${escapeHtml(c.hash)}</span>
+              <span>•</span>
+              <span class="truncate">${escapeHtml(c.author)}</span>
+              <span>•</span>
+              <span class="shrink-0">${escapeHtml(c.time)}</span>
+            </div>
+          </div>
+        `;
+
+        row.addEventListener('click', () => {
+          selectedCommitId = c.id;
+          selectedFilePath = c.files.length ? c.files[0].path : null;
+          renderGraph();
+          renderFileList();
+          renderDiff();
+        });
+
+        wrapper.appendChild(row);
+      });
+
+      container.innerHTML = '';
+      container.appendChild(wrapper);
+    }
+
+    /* ============================
+       RENDER: COLUNA 3 (DIFF)
+    ============================ */
+    function renderDiff() {
+      const commit = getCommitById(selectedCommitId);
+      const file = commit.files.find(f => f.path === selectedFilePath);
+      const viewer = document.getElementById('diff-viewer');
+      const filenameEl = document.getElementById('diff-filename');
+      const badgeEl = document.getElementById('diff-badge');
+      const statAdd = document.getElementById('stat-add');
+      const statDel = document.getElementById('stat-del');
+
+      // Atualiza botões de modo
+      const btnInline = document.getElementById('mode-inline');
+      const btnSplit = document.getElementById('mode-split');
+      btnInline.style.background = diffMode === 'inline' ? 'var(--accent)' : 'transparent';
+      btnInline.style.color = diffMode === 'inline' ? '#fff' : 'var(--text-secondary)';
+      btnSplit.style.background = diffMode === 'split' ? 'var(--accent)' : 'transparent';
+      btnSplit.style.color = diffMode === 'split' ? '#fff' : 'var(--text-secondary)';
+
+      if (!file) {
+        filenameEl.textContent = 'Nenhum arquivo selecionado';
+        badgeEl.className = 'hidden';
+        statAdd.textContent = '+0';
+        statDel.textContent = '-0';
+        viewer.innerHTML = `<div class="p-8 text-center text-xs font-sans" style="color: var(--text-muted);">Selecione um arquivo na coluna da esquerda para visualizar o diff.</div>`;
+        return;
+      }
+
+      filenameEl.textContent = file.path;
+      badgeEl.className = `badge badge-${file.status}`;
+      badgeEl.textContent = file.status;
+
+      const adds = file.diff.filter(l => l.type === 'add').length;
+      const dels = file.diff.filter(l => l.type === 'del').length;
+      statAdd.textContent = `+${adds}`;
+      statDel.textContent = `-${dels}`;
+
+      if (diffMode === 'inline') {
+        let html = `<div class="min-w-max py-2">`;
+        file.diff.forEach(line => {
+          const rowClass = line.type === 'add' ? 'diff-line-add' : line.type === 'del' ? 'diff-line-del' : 'diff-line-ctx';
+          const gutterClass = line.type === 'add' ? 'diff-gutter-add' : line.type === 'del' ? 'diff-gutter-del' : '';
+          const sign = line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' ';
+          html += `
+            <div class="flex ${rowClass}">
+              <span class="w-10 px-2 text-right select-none shrink-0 ${gutterClass}" style="color: var(--text-muted);">${line.old ?? ''}</span>
+              <span class="w-10 px-2 text-right select-none shrink-0 ${gutterClass}" style="color: var(--text-muted);">${line.new ?? ''}</span>
+              <span class="w-5 text-center select-none shrink-0" style="color: ${line.type === 'add' ? 'var(--add-text)' : line.type === 'del' ? 'var(--del-text)' : 'var(--text-muted)'};">${sign}</span>
+              <pre class="m-0 pr-4 flex-1 whitespace-pre">${escapeHtml(line.text)}</pre>
+            </div>`;
+        });
+        html += `</div>`;
+        viewer.innerHTML = html;
+      } else {
+        // Modo Lado a lado
+        const leftLines = [];
+        const rightLines = [];
+        let i = 0;
+        while (i < file.diff.length) {
+          const cur = file.diff[i];
+          if (cur.type === 'ctx') {
+            leftLines.push(cur);
+            rightLines.push(cur);
+            i++;
+          } else if (cur.type === 'del') {
+            const next = file.diff[i + 1];
+            if (next && next.type === 'add') {
+              leftLines.push(cur);
+              rightLines.push(next);
+              i += 2;
+            } else {
+              leftLines.push(cur);
+              rightLines.push({ type: 'empty', text: '' });
+              i++;
+            }
+          } else {
+            leftLines.push({ type: 'empty', text: '' });
+            rightLines.push(cur);
+            i++;
+          }
+        }
+
+        let html = `<div class="grid grid-cols-2 min-w-[640px] py-2">`;
+        for (let r = 0; r < leftLines.length; r++) {
+          const L = leftLines[r];
+          const R = rightLines[r];
+          const lClass = L.type === 'del' ? 'diff-line-del' : '';
+          const rClass = R.type === 'add' ? 'diff-line-add' : '';
+          html += `
+            <div class="flex ${lClass}" style="border-right: 1px solid var(--border);">
+              <span class="w-9 px-2 text-right select-none shrink-0" style="color: var(--text-muted);">${L.old ?? ''}</span>
+              <pre class="m-0 px-2 flex-1 whitespace-pre overflow-hidden text-ellipsis">${escapeHtml(L.text || '')}</pre>
+            </div>
+            <div class="flex ${rClass}">
+              <span class="w-9 px-2 text-right select-none shrink-0" style="color: var(--text-muted);">${R.new ?? ''}</span>
+              <pre class="m-0 px-2 flex-1 whitespace-pre overflow-hidden text-ellipsis">${escapeHtml(R.text || '')}</pre>
+            </div>`;
+        }
+        html += `</div>`;
+        viewer.innerHTML = html;
+      }
+    }
+
+    /* ============================
+       AÇÕES: COMITAR, PULL, PUSH
+    ============================ */
+    document.getElementById('btn-commit').addEventListener('click', () => {
+      const working = getCommitById('WORKING');
+      const stagedFiles = working.files.filter(f => f.staged);
+      const titleInput = document.getElementById('commit-title');
+      const descInput = document.getElementById('commit-desc');
+      const title = titleInput.value.trim();
+
+      if (stagedFiles.length === 0) {
+        showToast('Marque ao menos 1 arquivo para comitar.');
+        return;
+      }
+      if (!title) {
+        showToast('Escreva uma mensagem para o commit.');
+        titleInput.focus();
+        return;
+      }
+
+      const newHash = Math.random().toString(16).slice(2, 9);
+      const prevHead = commits[1];
+
+      // Remove a label 'main' do head anterior
+      if (prevHead && prevHead.branch === 'main') prevHead.branch = null;
+
+      const newCommit = {
+        id: newHash,
+        hash: newHash,
+        message: title,
+        author: 'Você',
+        time: 'agora',
+        lane: 0,
+        branch: 'main',
+        parents: [prevHead.id],
+        files: stagedFiles.map(f => ({ ...f }))
+      };
+
+      // Atualiza working tree
+      working.files = working.files.filter(f => !f.staged);
+      working.parents = [newHash];
+
+      commits.splice(1, 0, newCommit);
+      pendingPushCount++;
+      updateSyncUI();
+
+      titleInput.value = '';
+      descInput.value = '';
+
+      selectedCommitId = newCommit.id;
+      selectedFilePath = newCommit.files[0].path;
+
+      renderGraph();
+      renderFileList();
+      renderDiff();
+      showToast(`Commit ${newHash} criado com sucesso!`);
+    });
+
+    document.getElementById('btn-pull').addEventListener('click', () => {
+      showToast('Repositório atualizado (nenhuma novidade em origin/main).');
+    });
+
+    document.getElementById('btn-push').addEventListener('click', () => {
+      if (pendingPushCount === 0) {
+        showToast('Nada para enviar — tudo já está no GitHub.');
+        return;
+      }
+      const enviado = pendingPushCount;
+      pendingPushCount = 0;
+      updateSyncUI();
+      showToast(`${enviado} commit(s) enviado(s) para origin/main!`);
+    });
+
+    document.getElementById('btn-new-commit').addEventListener('click', () => {
+      selectedCommitId = 'WORKING';
+      const working = getCommitById('WORKING');
+      selectedFilePath = working.files.length ? working.files[0].path : null;
+      renderGraph();
+      renderFileList();
+      renderDiff();
+      setTimeout(() => document.getElementById('commit-title').focus(), 60);
+    });
+
+    document.getElementById('mode-inline').addEventListener('click', () => {
+      diffMode = 'inline';
+      renderDiff();
+    });
+
+    document.getElementById('mode-split').addEventListener('click', () => {
+      diffMode = 'split';
+      renderDiff();
+    });
+
+    document.getElementById('btn-theme').addEventListener('click', () => {
+      applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+    });
+
+    /* ============================
+       TERMINAL DO SISTEMA (SIMULAÇÃO)
+    ============================ */
+    const terminalDrawer = document.getElementById('terminal-drawer');
+    const btnTerminal = document.getElementById('btn-terminal');
+
+    function toggleTerminal(forceState) {
+      const shouldOpen = typeof forceState === 'boolean'
+        ? forceState
+        : terminalDrawer.classList.contains('closed');
+
+      terminalDrawer.classList.toggle('closed', !shouldOpen);
+      btnTerminal.style.borderColor = shouldOpen ? 'var(--accent)' : 'var(--border)';
+      btnTerminal.style.color = shouldOpen ? 'var(--accent)' : 'var(--text-primary)';
+
+      if (shouldOpen) {
+        showToast('Terminal simulado aberto em ~/projetos/meu-site-pessoal');
+      }
+    }
+
+    btnTerminal.addEventListener('click', () => toggleTerminal());
+    document.getElementById('btn-terminal-clear').addEventListener('click', () => toggleTerminal(false));
+
+    /* ============================
+       SPLIT PANES REDIMENSIONÁVEIS
+    ============================ */
+    function setupResizer(resizerId, leftPaneId) {
+      const resizer = document.getElementById(resizerId);
+      const leftPane = document.getElementById(leftPaneId);
+      const workspace = document.getElementById('workspace');
+
+      resizer.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        resizer.classList.add('active');
+        const startX = e.clientX;
+        const startWidth = leftPane.getBoundingClientRect().width;
+        const totalWidth = workspace.getBoundingClientRect().width;
+
+        function onMove(ev) {
+          const newWidth = Math.max(200, Math.min(totalWidth * 0.55, startWidth + (ev.clientX - startX)));
+          leftPane.style.width = `${newWidth}px`;
+        }
+
+        function onUp() {
+          resizer.classList.remove('active');
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+        }
+
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+    }
+
+    setupResizer('resizer-1', 'pane-left');
+    setupResizer('resizer-2', 'pane-middle');
+
+    /* ============================
+       INICIALIZAÇÃO
+    ============================ */
+    updateSyncUI();
+    applyTheme('dark');
+  </script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+# Rust / Cargo / Tauri build artifacts
+target/
+src-tauri/target/
+src-tauri/gen/
+*.rs.bk
+*.pdb
+
+# Empacotamento e releases locais
+*.AppImage
+*.deb
+*.rpm
+*.zip
+*.tar.gz
+dist/
+
+# Dependências e ambiente
+node_modules/
+.env
+.env.*
+*.log
+
+# Editores / IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Arquivos do sistema operacional
+.DS_Store
+Thumbs.db
