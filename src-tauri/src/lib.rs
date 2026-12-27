@@ -441,7 +441,12 @@ fn open_system_terminal(repo_path: String) -> Result<String, String> {
         match term.as_str() {
             "ptyxis" => {
                 cmd.arg("--new-window")
-                    .arg(format!("--working-directory={repo_path}"));
+                    .arg("--")
+                    .arg("sh")
+                    .arg("-c")
+                    .arg("cd \"$1\" && exec \"${SHELL:-bash}\"")
+                    .arg("sh")
+                    .arg(&repo_path);
             }
             "gnome-terminal" | "kgx" => {
                 cmd.arg("--working-directory").arg(&repo_path);
