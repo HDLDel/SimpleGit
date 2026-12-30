@@ -421,26 +421,8 @@ fn commit_changes(repo_path: String, message: String) -> Result<String, String> 
         return Err("Nenhuma alteração para commitar.".into());
     }
 
-    let next_patch = if has_head(&repo_path) {
-        let count: usize = run_git(&repo_path, &["rev-list", "--count", "HEAD"])
-            .unwrap_or_else(|_| "0".into())
-            .trim()
-            .parse()
-            .unwrap_or(0);
-        count + 1
-    } else {
-        1
-    };
-
-    let version_prefix = format!("0.9.{next_patch}");
-    let final_msg = if msg.starts_with("0.9.") || msg.starts_with("v0.9.") {
-        msg.to_string()
-    } else {
-        format!("{version_prefix} - {msg}")
-    };
-
     run_git(&repo_path, &["add", "-A"])?;
-    run_git(&repo_path, &["commit", "-m", &final_msg])
+    run_git(&repo_path, &["commit", "-m", msg])
 }
 
 #[tauri::command]
@@ -453,15 +435,68 @@ fn git_pull(repo_path: String) -> Result<String, String> {
     run_git(&repo_path, &["pull"])
 }
 
+/// Última versão já usada antes das tags: a numeração continua daqui.
+const LAST_UNTAGGED_PATCH: u32 = 15;
+
+/// Só o próprio SimpleGit recebe tags de versão no push.
+fn is_simplegit_repo(repo_path: &str) -> bool {
+    std::fs::read_to_string(Path::new(repo_path).join("src-tauri/tauri.conf.json"))
+        .is_ok_and(|conf| conf.contains("\"com.local.simplegit\""))
+}
+
+fn tag_patch(line: &str) -> Option<u32> {
+    line.trim().rsplit_once("v0.9.")?.1.parse().ok()
+}
+
+/// Cria e envia a próxima tag v0.9.N para o HEAD. Retorna `None` se o HEAD já tem versão.
+fn push_version_tag(repo_path: &str, remote: &str) -> Result<Option<String>, String> {
+    let at_head = run_git(repo_path, &["tag", "--points-at", "HEAD"])?;
+    if at_head.lines().any(|l| tag_patch(l).is_some()) {
+        return Ok(None);
+    }
+
+    let local = run_git(repo_path, &["tag", "-l", "v0.9.*"])?;
+    let published = run_git(repo_path, &["ls-remote", "--tags", "--refs", remote])?;
+    let last = local
+        .lines()
+        .chain(published.lines())
+        .filter_map(tag_patch)
+        .fold(LAST_UNTAGGED_PATCH, u32::max);
+    let tag_name = format!("v0.9.{}", last + 1);
+
+    run_git(repo_path, &["tag", &tag_name])?;
+    if let Err(err) = run_git(repo_path, &["push", remote, &format!("refs/tags/{tag_name}")]) {
+        // Remove a tag local para a próxima tentativa reutilizar o mesmo número
+        let _ = run_git(repo_path, &["tag", "-d", &tag_name]);
+        return Err(format!("{tag_name}: {err}"));
+    }
+    Ok(Some(tag_name))
+}
+
 #[tauri::command]
 fn git_push(repo_path: String) -> Result<String, String> {
+    let branch = run_git(&repo_path, &["symbolic-ref", "--short", "HEAD"])
+        .map(|b| b.trim().to_string());
+
     if run_git(&repo_path, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).is_ok() {
-        run_git(&repo_path, &["push"])
+        run_git(&repo_path, &["push"])?;
     } else {
-        let branch = run_git(&repo_path, &["symbolic-ref", "--short", "HEAD"])?
-            .trim()
-            .to_string();
-        run_git(&repo_path, &["push", "-u", "origin", &branch])
+        run_git(&repo_path, &["push", "-u", "origin", &branch.clone()?])?;
+    }
+
+    if !is_simplegit_repo(&repo_path) {
+        return Ok("Push concluído.".into());
+    }
+
+    let remote = branch
+        .and_then(|b| run_git(&repo_path, &["config", &format!("branch.{b}.remote")]))
+        .map(|r| r.trim().to_string())
+        .unwrap_or_else(|_| "origin".into());
+
+    match push_version_tag(&repo_path, &remote) {
+        Ok(Some(tag)) => Ok(format!("Push concluído. Tag {tag} enviada.")),
+        Ok(None) => Ok("Push concluído.".into()),
+        Err(err) => Err(format!("Push feito, mas a tag de versão falhou. {err}")),
     }
 }
 

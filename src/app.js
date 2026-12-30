@@ -1465,11 +1465,12 @@ $("btn-push").addEventListener("click", async () => {
   await withBusyButton($("btn-push"), async () => {
     try {
       const out = await invoke("git_push", { repoPath: state.repoPath });
-      showToast(out.trim() || "Push concluído.");
-      await refreshAll();
+      showToast(out);
     } catch (err) {
       showToast(String(err), true);
     }
+    // Atualiza mesmo com erro: o push pode ter passado e só a tag falhado
+    await refreshAll();
   });
 });
 
