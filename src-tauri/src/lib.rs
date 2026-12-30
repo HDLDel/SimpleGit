@@ -308,6 +308,7 @@ fn get_commit_files(repo_path: String, hash: String) -> Result<Vec<FileEntry>, S
         &repo_path,
         &[
             "diff-tree",
+            "--diff-merges=first-parent",
             "--root",
             "--no-commit-id",
             "--name-status",
@@ -343,7 +344,7 @@ fn get_diff(
     if let Some(hash) = commit_hash {
         return run_git(
             &repo_path,
-            &["show", "--pretty=format:", &hash, "--", &file_path],
+            &["show", "--pretty=format:", "--diff-merges=first-parent", &hash, "--", &file_path],
         );
     }
 
@@ -498,6 +499,61 @@ fn git_push(repo_path: String) -> Result<String, String> {
         Ok(None) => Ok("Push concluído.".into()),
         Err(err) => Err(format!("Push feito, mas a tag de versão falhou. {err}")),
     }
+}
+
+/// Branches locais e remotas que podem ser trazidas para a atual.
+#[tauri::command]
+fn get_merge_branches(repo_path: String) -> Result<Vec<String>, String> {
+    let current = run_git(&repo_path, &["symbolic-ref", "HEAD"])
+        .map_err(|_| "Entre em uma branch antes de fazer merge.".to_string())?;
+    let out = run_git(
+        &repo_path,
+        &["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"],
+    )?;
+    Ok(out
+        .lines()
+        .filter(|r| *r != current.trim() && !r.ends_with("/HEAD"))
+        .map(|r| {
+            r.strip_prefix("refs/heads/")
+                .or_else(|| r.strip_prefix("refs/"))
+                .unwrap_or(r)
+                .to_string()
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn git_merge(repo_path: String, branch: String) -> Result<String, String> {
+    if !run_git(&repo_path, &["status", "--porcelain=v1"])?.trim().is_empty() {
+        return Err("Faça o commit ou descarte as alterações antes do merge.".into());
+    }
+
+    // Referência completa evita confusão com uma tag de mesmo nome
+    let full_ref = if branch.starts_with("remotes/") {
+        format!("refs/{branch}")
+    } else {
+        format!("refs/heads/{branch}")
+    };
+
+    let name = branch.trim_start_matches("remotes/");
+    let message = format!("Merge branch '{name}'");
+    if let Err(err) = run_git(&repo_path, &["merge", "-m", &message, &full_ref]) {
+        let conflicts = run_git(&repo_path, &["diff", "--name-only", "--diff-filter=U"])
+            .unwrap_or_default();
+        if run_git(&repo_path, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_err() {
+            return Err(err);
+        }
+        run_git(&repo_path, &["merge", "--abort"])?;
+        if conflicts.trim().is_empty() {
+            return Err(format!("Merge cancelado. {err}"));
+        }
+        let files = conflicts.lines().collect::<Vec<_>>().join(", ");
+        return Err(format!(
+            "Merge cancelado por conflito em: {files}. Nada foi alterado; resolva pelo terminal."
+        ));
+    }
+
+    Ok(format!("Merge de {name} concluído."))
 }
 
 #[tauri::command]
@@ -694,6 +750,8 @@ pub fn run() {
             reset_to_commit,
             git_pull,
             git_push,
+            get_merge_branches,
+            git_merge,
             open_file_default,
             open_system_terminal,
             watch_repo

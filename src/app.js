@@ -1574,6 +1574,57 @@ document.querySelectorAll(".section-header[data-toggle]").forEach((hdr) => {
   });
 });
 
+async function openMergeModal() {
+  if (!state.repoPath) {
+    showToast("Abra um repositório primeiro.", true);
+    return;
+  }
+  if (!requireBackend()) return;
+  try {
+    const branches = await invoke("get_merge_branches", { repoPath: state.repoPath });
+    if (!branches.length) {
+      showToast("Não há outra branch para fazer merge.", true);
+      return;
+    }
+    const select = $("merge-branch");
+    select.innerHTML = "";
+    for (const name of branches) {
+      select.add(new Option(name.replace(/^remotes\//, ""), name));
+    }
+    $("merge-body").textContent =
+      `Escolha a branch que será trazida para ${$("branch-badge").textContent}.`;
+    $("merge-modal").hidden = false;
+    select.focus();
+  } catch (err) {
+    showToast(String(err), true);
+  }
+}
+
+function closeMergeModal() {
+  $("merge-modal").hidden = true;
+}
+
+$("btn-merge").addEventListener("click", openMergeModal);
+$("btn-merge-cancel").addEventListener("click", closeMergeModal);
+$("merge-modal").addEventListener("click", (e) => {
+  if (e.target === $("merge-modal")) closeMergeModal();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeMergeModal();
+});
+$("btn-merge-ok").addEventListener("click", async () => {
+  const branch = $("merge-branch").value;
+  closeMergeModal();
+  await withBusyButton($("btn-merge"), async () => {
+    try {
+      showToast(await invoke("git_merge", { repoPath: state.repoPath, branch }));
+    } catch (err) {
+      showToast(String(err), true);
+    }
+    await refreshAll({ reloadDiff: true });
+  });
+});
+
 // Auto-refresh ao focar janela e quando o watcher Rust detectar mudança
 window.addEventListener("focus", () => {
   if (!state.repoPath) return;
