@@ -11,10 +11,17 @@ permissions:
 
 jobs:
   release-linux:
+    # Só publica a partir de uma tag de versão (inclusive no disparo manual)
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout do repositório
         uses: actions/checkout@v4
+
+      - name: Usar a versão da tag
+        run: |
+          jq --arg v "${GITHUB_REF_NAME#v}" '.version = $v' src-tauri/tauri.conf.json > conf.tmp
+          mv conf.tmp src-tauri/tauri.conf.json
 
       - name: Instalar dependências do sistema (Tauri v2)
         run: |
@@ -39,6 +46,8 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "SimpleGit ${{ github.ref_name }}"
