@@ -501,59 +501,167 @@ fn git_push(repo_path: String) -> Result<String, String> {
     }
 }
 
-/// Branches locais e remotas que podem ser trazidas para a atual.
+const MAIN_BRANCHES: [&str; 2] = ["main", "master"];
+
+/// O que uma branch secundária ainda tem para acrescentar na principal.
+#[derive(Serialize, Debug)]
+pub struct BranchReview {
+    pub tip: String,
+    pub local: bool,
+    pub remote: bool,
+    pub commits: Vec<String>,
+    pub files: Vec<String>,
+    pub conflict: bool,
+}
+
+fn require_main(repo_path: &str) -> Result<String, String> {
+    let current = run_git(repo_path, &["symbolic-ref", "--short", "HEAD"])
+        .map(|b| b.trim().to_string())
+        .unwrap_or_default();
+    if MAIN_BRANCHES.contains(&current.as_str()) {
+        Ok(current)
+    } else {
+        Err("Entre na main para fazer merge (git switch main).".into())
+    }
+}
+
+fn ref_sha(repo_path: &str, full_ref: &str) -> Option<String> {
+    run_git(repo_path, &["rev-parse", "--verify", "-q", full_ref])
+        .ok()
+        .map(|s| s.trim().to_string())
+}
+
+fn is_ancestor(repo_path: &str, older: &str, newer: &str) -> bool {
+    run_git(repo_path, &["merge-base", "--is-ancestor", older, newer]).is_ok()
+}
+
+/// Compara a branch (local e no origin) com a atual, sem alterar arquivos.
+fn inspect_branch(repo_path: &str, branch: &str) -> Result<BranchReview, String> {
+    if MAIN_BRANCHES.contains(&branch) {
+        return Err("A branch principal nunca é apagada.".into());
+    }
+    let local = ref_sha(repo_path, &format!("refs/heads/{branch}"));
+    let remote = ref_sha(repo_path, &format!("refs/remotes/origin/{branch}"));
+    let tip = match (&local, &remote) {
+        (Some(l), Some(r)) if is_ancestor(repo_path, l, r) => r.clone(),
+        (Some(l), Some(r)) if is_ancestor(repo_path, r, l) => l.clone(),
+        (Some(_), Some(_)) => {
+            return Err("A branch local e a do GitHub divergiram. Resolva pelo terminal.".into())
+        }
+        (Some(sha), None) | (None, Some(sha)) => sha.clone(),
+        (None, None) => return Err("Branch não encontrada.".into()),
+    };
+
+    let range = format!("HEAD..{tip}");
+    let commits: Vec<String> = run_git(repo_path, &["log", "--format=%h %s", &range])?
+        .lines()
+        .map(str::to_string)
+        .collect();
+
+    let (mut files, mut conflict) = (Vec::new(), false);
+    if !commits.is_empty() {
+        // Simula o merge: o que mudaria nos arquivos da principal
+        match run_git(repo_path, &["merge-tree", "--write-tree", "HEAD", &tip]) {
+            Ok(out) => {
+                let tree = out.lines().next().unwrap_or_default().to_string();
+                files = run_git(repo_path, &["diff", "--name-only", "HEAD", &tree])?
+                    .lines()
+                    .map(str::to_string)
+                    .collect();
+            }
+            Err(_) => conflict = true,
+        }
+    }
+
+    Ok(BranchReview {
+        tip,
+        local: local.is_some(),
+        remote: remote.is_some(),
+        commits,
+        files,
+        conflict,
+    })
+}
+
+/// Branches secundárias, locais ou do origin.
 #[tauri::command]
 fn get_merge_branches(repo_path: String) -> Result<Vec<String>, String> {
-    let current = run_git(&repo_path, &["symbolic-ref", "HEAD"])
-        .map_err(|_| "Entre em uma branch antes de fazer merge.".to_string())?;
+    require_main(&repo_path)?;
+    if run_git(&repo_path, &["remote", "get-url", "origin"]).is_ok() {
+        run_git(&repo_path, &["fetch", "--prune", "origin"])
+            .map_err(|e| format!("Não foi possível consultar o GitHub. {e}"))?;
+    }
     let out = run_git(
         &repo_path,
-        &["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"],
+        &["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"],
     )?;
-    Ok(out
+    let mut names: Vec<String> = out
         .lines()
-        .filter(|r| *r != current.trim() && !r.ends_with("/HEAD"))
-        .map(|r| {
+        .filter_map(|r| {
             r.strip_prefix("refs/heads/")
-                .or_else(|| r.strip_prefix("refs/"))
-                .unwrap_or(r)
-                .to_string()
+                .or_else(|| r.strip_prefix("refs/remotes/origin/"))
         })
-        .collect())
+        .filter(|n| *n != "HEAD" && !MAIN_BRANCHES.contains(n))
+        .map(str::to_string)
+        .collect();
+    names.sort();
+    names.dedup();
+    Ok(names)
 }
 
 #[tauri::command]
-fn git_merge(repo_path: String, branch: String) -> Result<String, String> {
-    if !run_git(&repo_path, &["status", "--porcelain=v1"])?.trim().is_empty() {
-        return Err("Faça o commit ou descarte as alterações antes do merge.".into());
+fn review_branch(repo_path: String, branch: String) -> Result<BranchReview, String> {
+    require_main(&repo_path)?;
+    inspect_branch(&repo_path, &branch)
+}
+
+/// Traz o que falta para a principal e apaga a branch secundária.
+/// `tip` é o commit revisado: se a branch mudou desde a revisão, nada é feito.
+#[tauri::command]
+fn finish_branch(repo_path: String, branch: String, tip: String) -> Result<String, String> {
+    let main = require_main(&repo_path)?;
+    let review = inspect_branch(&repo_path, &branch)?;
+    if review.tip != tip {
+        return Err("A branch mudou depois da revisão. Abra o Merge de novo.".into());
+    }
+    if review.conflict {
+        return Err("Há conflito. Resolva pelo terminal.".into());
     }
 
-    // Referência completa evita confusão com uma tag de mesmo nome
-    let full_ref = if branch.starts_with("remotes/") {
-        format!("refs/{branch}")
-    } else {
-        format!("refs/heads/{branch}")
-    };
-
-    let name = branch.trim_start_matches("remotes/");
-    let message = format!("Merge branch '{name}'");
-    if let Err(err) = run_git(&repo_path, &["merge", "-m", &message, &full_ref]) {
-        let conflicts = run_git(&repo_path, &["diff", "--name-only", "--diff-filter=U"])
-            .unwrap_or_default();
-        if run_git(&repo_path, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_err() {
-            return Err(err);
+    let merged = !review.files.is_empty();
+    if merged {
+        if !run_git(&repo_path, &["status", "--porcelain=v1"])?.trim().is_empty() {
+            return Err("Faça o commit ou descarte as alterações antes do merge.".into());
         }
-        run_git(&repo_path, &["merge", "--abort"])?;
-        if conflicts.trim().is_empty() {
+        let message = format!("Merge branch '{branch}'");
+        if let Err(err) = run_git(&repo_path, &["merge", "-m", &message, &tip]) {
+            let _ = run_git(&repo_path, &["merge", "--abort"]);
             return Err(format!("Merge cancelado. {err}"));
         }
-        let files = conflicts.lines().collect::<Vec<_>>().join(", ");
-        return Err(format!(
-            "Merge cancelado por conflito em: {files}. Nada foi alterado; resolva pelo terminal."
-        ));
     }
 
-    Ok(format!("Merge de {name} concluído."))
+    // O GitHub primeiro: se falhar, a branch local continua para tentar de novo.
+    // O lease recusa a exclusão se alguém tiver enviado algo depois da revisão.
+    if review.remote {
+        let full = format!("refs/heads/{branch}");
+        let sha = ref_sha(&repo_path, &format!("refs/remotes/origin/{branch}"))
+            .ok_or("Branch não encontrada no GitHub.")?;
+        run_git(
+            &repo_path,
+            &["push", &format!("--force-with-lease={full}:{sha}"), "origin", &format!(":{full}")],
+        )
+        .map_err(|e| format!("A branch não foi apagada no GitHub. {e}"))?;
+    }
+    if review.local {
+        run_git(&repo_path, &["branch", "-D", &branch])
+            .map_err(|e| format!("A branch local não foi apagada. {e}"))?;
+    }
+
+    Ok(if merged {
+        format!("{branch} entrou na {main} e foi apagada. Faça o Push.")
+    } else {
+        format!("Nada faltava na {main}: {branch} foi apagada.")
+    })
 }
 
 #[tauri::command]
@@ -751,7 +859,8 @@ pub fn run() {
             git_pull,
             git_push,
             get_merge_branches,
-            git_merge,
+            review_branch,
+            finish_branch,
             open_file_default,
             open_system_terminal,
             watch_repo

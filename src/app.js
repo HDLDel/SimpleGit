@@ -1574,37 +1574,89 @@ document.querySelectorAll(".section-header[data-toggle]").forEach((hdr) => {
   });
 });
 
+let mergeReview = null;
+let mergeRequest = 0;
+
 async function openMergeModal() {
   if (!state.repoPath) {
     showToast("Abra um repositório primeiro.", true);
     return;
   }
   if (!requireBackend()) return;
+  await withBusyButton($("btn-merge"), async () => {
+    try {
+      const branches = await invoke("get_merge_branches", { repoPath: state.repoPath });
+      if (!branches.length) {
+        showToast("Só existe a branch principal. Nada a revisar.");
+        await refreshAll();
+        return;
+      }
+      const select = $("merge-branch");
+      select.innerHTML = "";
+      for (const name of branches) select.add(new Option(name, name));
+      $("merge-modal").hidden = false;
+      select.focus();
+      await showBranchReview();
+    } catch (err) {
+      showToast(String(err), true);
+    }
+  });
+}
+
+function describeReview(review, branch, main) {
+  if (review.conflict) {
+    return [`${branch} conflita com a ${main}. Nada será alterado; resolva pelo terminal.`, review.commits];
+  }
+  const where = review.local && review.remote
+    ? "no computador e no GitHub"
+    : review.remote ? "no GitHub" : "no computador";
+  if (!review.files.length) {
+    return [`Não falta nada na ${main}. A branch ${branch} será apagada ${where}.`, []];
+  }
+  return [
+    `Falta acrescentar na ${main} o que está abaixo. Depois do merge, ${branch} será apagada ${where}.`,
+    [
+      `${review.commits.length} commit(s):`,
+      ...review.commits,
+      "",
+      `${review.files.length} arquivo(s):`,
+      ...review.files,
+    ],
+  ];
+}
+
+async function showBranchReview() {
+  const request = ++mergeRequest;
+  const branch = $("merge-branch").value;
+  const main = $("branch-badge").textContent;
+  const ok = $("btn-merge-ok");
+  const list = $("merge-review");
+  mergeReview = null;
+  ok.disabled = true;
+  list.hidden = true;
+  $("merge-body").textContent = "Revisando…";
   try {
-    const branches = await invoke("get_merge_branches", { repoPath: state.repoPath });
-    if (!branches.length) {
-      showToast("Não há outra branch para fazer merge.", true);
-      return;
-    }
-    const select = $("merge-branch");
-    select.innerHTML = "";
-    for (const name of branches) {
-      select.add(new Option(name.replace(/^remotes\//, ""), name));
-    }
-    $("merge-body").textContent =
-      `Escolha a branch que será trazida para ${$("branch-badge").textContent}.`;
-    $("merge-modal").hidden = false;
-    select.focus();
+    const review = await invoke("review_branch", { repoPath: state.repoPath, branch });
+    if (request !== mergeRequest) return;
+    const [message, lines] = describeReview(review, branch, main);
+    $("merge-body").textContent = message;
+    list.textContent = lines.join("\n");
+    list.hidden = !lines.length;
+    ok.textContent = review.files.length ? "Fazer merge e apagar" : "Apagar branch";
+    ok.disabled = review.conflict;
+    mergeReview = { branch, tip: review.tip };
   } catch (err) {
-    showToast(String(err), true);
+    if (request === mergeRequest) $("merge-body").textContent = String(err);
   }
 }
 
 function closeMergeModal() {
+  mergeRequest++;
   $("merge-modal").hidden = true;
 }
 
 $("btn-merge").addEventListener("click", openMergeModal);
+$("merge-branch").addEventListener("change", showBranchReview);
 $("btn-merge-cancel").addEventListener("click", closeMergeModal);
 $("merge-modal").addEventListener("click", (e) => {
   if (e.target === $("merge-modal")) closeMergeModal();
@@ -1613,11 +1665,12 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeMergeModal();
 });
 $("btn-merge-ok").addEventListener("click", async () => {
-  const branch = $("merge-branch").value;
+  if (!mergeReview) return;
+  const args = { repoPath: state.repoPath, ...mergeReview };
   closeMergeModal();
   await withBusyButton($("btn-merge"), async () => {
     try {
-      showToast(await invoke("git_merge", { repoPath: state.repoPath, branch }));
+      showToast(await invoke("finish_branch", args));
     } catch (err) {
       showToast(String(err), true);
     }

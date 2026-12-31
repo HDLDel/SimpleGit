@@ -7,7 +7,7 @@
 A proposta do projeto é simples: **zero "espaçonave" na tela.** Em vez de dezenas de menus técnicos, o SimpleGit separa claramente as responsabilidades:
 
 * **No terminal (setup único):** `git init`, `git clone`, configuração de `remote`, chaves SSH, `.gitignore` e credenciais.
-* **Na interface (uso diário):** explorar os arquivos do projeto, visualizar alterações e diffs, inspecionar o histórico de commits, escrever a mensagem, commitar e sincronizar (`Pull` / `Push`) e fazer `Merge` de outra branch na atual (em caso de conflito, o merge é cancelado).
+* **Na interface (uso diário):** explorar os arquivos do projeto, visualizar alterações e diffs, inspecionar o histórico de commits, escrever a mensagem, commitar e sincronizar (`Pull` / `Push`) e usar `Merge` na `main`: o app revisa a branch secundária, mostra o que falta, traz para a `main` e apaga a branch (no computador e no GitHub). Com conflito, nada é alterado.
 
 ---
 
