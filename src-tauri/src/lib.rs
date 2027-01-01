@@ -512,6 +512,7 @@ pub struct BranchReview {
     pub commits: Vec<String>,
     pub files: Vec<String>,
     pub conflict: bool,
+    pub conflict_files: Vec<String>,
 }
 
 fn require_main(repo_path: &str) -> Result<String, String> {
@@ -558,10 +559,10 @@ fn inspect_branch(repo_path: &str, branch: &str) -> Result<BranchReview, String>
         .map(str::to_string)
         .collect();
 
-    let (mut files, mut conflict) = (Vec::new(), false);
+    let (mut files, mut conflict, mut conflict_files) = (Vec::new(), false, Vec::new());
     if !commits.is_empty() {
         // Simula o merge: o que mudaria nos arquivos da principal
-        match run_git(repo_path, &["merge-tree", "--write-tree", "HEAD", &tip]) {
+        match run_git(repo_path, &["merge-tree", "--write-tree", "--name-only", "HEAD", &tip]) {
             Ok(out) => {
                 let tree = out.lines().next().unwrap_or_default().to_string();
                 files = run_git(repo_path, &["diff", "--name-only", "HEAD", &tree])?
@@ -569,7 +570,16 @@ fn inspect_branch(repo_path: &str, branch: &str) -> Result<BranchReview, String>
                     .map(str::to_string)
                     .collect();
             }
-            Err(_) => conflict = true,
+            // Saída do conflito: árvore, arquivos e, após linha vazia, mensagens
+            Err(out) => {
+                conflict = true;
+                conflict_files = out
+                    .lines()
+                    .skip(1)
+                    .take_while(|l| !l.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
         }
     }
 
@@ -580,6 +590,7 @@ fn inspect_branch(repo_path: &str, branch: &str) -> Result<BranchReview, String>
         commits,
         files,
         conflict,
+        conflict_files,
     })
 }
 
@@ -625,7 +636,10 @@ fn finish_branch(repo_path: String, branch: String, tip: String) -> Result<Strin
         return Err("A branch mudou depois da revisão. Abra o Merge de novo.".into());
     }
     if review.conflict {
-        return Err("Há conflito. Resolva pelo terminal.".into());
+        return Err(format!(
+            "Conflito em: {}. Resolva pelo terminal.",
+            review.conflict_files.join(", ")
+        ));
     }
 
     let merged = !review.files.is_empty();

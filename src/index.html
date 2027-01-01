@@ -35,7 +35,7 @@
       </button>
       <button id="btn-pull" class="btn">Pull <span id="behind-count" class="sync-count"></span></button>
       <button id="btn-push" class="btn btn-primary">Push <span id="ahead-count" class="sync-count"></span></button>
-      <button id="btn-merge" class="btn" title="Revisar uma branch, trazer o que falta para a main e apagá-la">Merge</button>
+      <button id="btn-merge" class="btn" title="Trazer todas as branches para a main e apagá-las">Merge</button>
       <button id="btn-terminal" class="btn" title="Abrir terminal do sistema">&gt;_ Terminal</button>
       <button id="btn-theme" class="btn btn-icon" title="Alternar tema" aria-label="Alternar tema"></button>
     </div>
@@ -138,13 +138,12 @@
 
   <div id="merge-modal" class="modal-backdrop" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="merge-title">
-      <h2 id="merge-title" class="modal-title">Revisar branch</h2>
+      <h2 id="merge-title" class="modal-title">Merge de todas as branches</h2>
       <p id="merge-body" class="modal-body"></p>
-      <select id="merge-branch" class="modal-select" aria-label="Branch para revisar"></select>
       <pre id="merge-review" class="modal-review" hidden></pre>
       <div class="modal-actions">
         <button id="btn-merge-cancel" class="btn">Cancelar</button>
-        <button id="btn-merge-ok" class="btn btn-primary" disabled>Fazer merge</button>
+        <button id="btn-merge-ok" class="btn btn-primary" disabled>Mergear tudo e apagar</button>
       </div>
     </div>
   </div>

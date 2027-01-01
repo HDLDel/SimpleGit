@@ -1574,8 +1574,30 @@ document.querySelectorAll(".section-header[data-toggle]").forEach((hdr) => {
   });
 });
 
-let mergeReview = null;
+let mergeQueue = [];
+let mergeRunning = false;
 let mergeRequest = 0;
+
+function showMergeReport(message, lines) {
+  $("merge-body").textContent = message;
+  $("merge-review").textContent = lines.join("\n");
+  $("merge-review").hidden = !lines.length;
+}
+
+function describeReview(branch, review) {
+  if (review.conflict) {
+    return [`✗ ${branch}: conflito em ${review.conflict_files.join(", ")}`];
+  }
+  const where = review.local && review.remote
+    ? "computador e GitHub"
+    : review.remote ? "GitHub" : "computador";
+  if (!review.files.length) return [`• ${branch} (${where}): não falta nada`];
+  return [
+    `• ${branch} (${where}): falta acrescentar`,
+    ...review.commits.map((c) => `    ${c}`),
+    ...review.files.map((f) => `    ${f}`),
+  ];
+}
 
 async function openMergeModal() {
   if (!state.repoPath) {
@@ -1584,98 +1606,98 @@ async function openMergeModal() {
   }
   if (!requireBackend()) return;
   await withBusyButton($("btn-merge"), async () => {
+    const request = ++mergeRequest;
+    const repoPath = state.repoPath;
     try {
-      const branches = await invoke("get_merge_branches", { repoPath: state.repoPath });
+      const branches = await invoke("get_merge_branches", { repoPath });
       if (!branches.length) {
-        showToast("Só existe a branch principal. Nada a revisar.");
+        showToast("Só existe a main. Nada a fazer.");
         await refreshAll();
         return;
       }
-      const select = $("merge-branch");
-      select.innerHTML = "";
-      for (const name of branches) select.add(new Option(name, name));
+      mergeQueue = [];
+      $("btn-merge-ok").hidden = false;
+      $("btn-merge-ok").disabled = true;
+      $("btn-merge-cancel").textContent = "Cancelar";
+      showMergeReport("Revisando…", []);
       $("merge-modal").hidden = false;
-      select.focus();
-      await showBranchReview();
+      $("btn-merge-cancel").focus();
+
+      const lines = [];
+      for (const branch of branches) {
+        try {
+          const review = await invoke("review_branch", { repoPath, branch });
+          lines.push(...describeReview(branch, review));
+          mergeQueue.push({ repoPath, branch, tip: review.tip });
+        } catch (err) {
+          lines.push(`✗ ${branch}: ${err}`);
+        }
+        if (request !== mergeRequest) return;
+      }
+      showMergeReport(
+        `${branches.length} branch(es) além da main. As que entrarem sem erro serão apagadas.`,
+        lines
+      );
+      $("btn-merge-ok").disabled = !mergeQueue.length;
     } catch (err) {
       showToast(String(err), true);
     }
   });
 }
 
-function describeReview(review, branch, main) {
-  if (review.conflict) {
-    return [`${branch} conflita com a ${main}. Nada será alterado; resolva pelo terminal.`, review.commits];
-  }
-  const where = review.local && review.remote
-    ? "no computador e no GitHub"
-    : review.remote ? "no GitHub" : "no computador";
-  if (!review.files.length) {
-    return [`Não falta nada na ${main}. A branch ${branch} será apagada ${where}.`, []];
-  }
-  return [
-    `Falta acrescentar na ${main} o que está abaixo. Depois do merge, ${branch} será apagada ${where}.`,
-    [
-      `${review.commits.length} commit(s):`,
-      ...review.commits,
-      "",
-      `${review.files.length} arquivo(s):`,
-      ...review.files,
-    ],
-  ];
-}
+async function mergeAllBranches() {
+  if (mergeRunning || !mergeQueue.length) return;
+  mergeRunning = true;
+  const queue = mergeQueue;
+  mergeQueue = [];
+  $("btn-merge-ok").disabled = true;
+  $("btn-merge-cancel").disabled = true;
 
-async function showBranchReview() {
-  const request = ++mergeRequest;
-  const branch = $("merge-branch").value;
-  const main = $("branch-badge").textContent;
-  const ok = $("btn-merge-ok");
-  const list = $("merge-review");
-  mergeReview = null;
-  ok.disabled = true;
-  list.hidden = true;
-  $("merge-body").textContent = "Revisando…";
-  try {
-    const review = await invoke("review_branch", { repoPath: state.repoPath, branch });
-    if (request !== mergeRequest) return;
-    const [message, lines] = describeReview(review, branch, main);
-    $("merge-body").textContent = message;
-    list.textContent = lines.join("\n");
-    list.hidden = !lines.length;
-    ok.textContent = review.files.length ? "Fazer merge e apagar" : "Apagar branch";
-    ok.disabled = review.conflict;
-    mergeReview = { branch, tip: review.tip };
-  } catch (err) {
-    if (request === mergeRequest) $("merge-body").textContent = String(err);
+  const done = [];
+  const failed = [];
+  for (const args of queue) {
+    showMergeReport(`Mergeando ${args.branch}…`, [...done, ...failed]);
+    try {
+      done.push(`✓ ${await invoke("finish_branch", args)}`);
+    } catch (err) {
+      failed.push(`✗ ${args.branch}: ${err}`);
+    }
   }
+
+  await refreshAll({ reloadDiff: true });
+  // Confere o que de fato sobrou, inclusive branches que nem entraram na fila
+  let left = null;
+  try {
+    left = await invoke("get_merge_branches", { repoPath: queue[0].repoPath });
+  } catch (err) {
+    failed.push(`✗ ${err}`);
+  }
+  const message = left && !left.length
+    ? "Tudo certo: sobrou somente a main. Faça o Push."
+    : left
+      ? `Sobraram com erro: ${left.join(", ")}`
+      : "Não foi possível conferir o que sobrou.";
+  showMergeReport(message, [...failed, ...done]);
+  $("btn-merge-ok").hidden = true;
+  $("btn-merge-cancel").disabled = false;
+  $("btn-merge-cancel").textContent = "Fechar";
+  mergeRunning = false;
 }
 
 function closeMergeModal() {
+  if (mergeRunning) return;
   mergeRequest++;
   $("merge-modal").hidden = true;
 }
 
 $("btn-merge").addEventListener("click", openMergeModal);
-$("merge-branch").addEventListener("change", showBranchReview);
+$("btn-merge-ok").addEventListener("click", mergeAllBranches);
 $("btn-merge-cancel").addEventListener("click", closeMergeModal);
 $("merge-modal").addEventListener("click", (e) => {
   if (e.target === $("merge-modal")) closeMergeModal();
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeMergeModal();
-});
-$("btn-merge-ok").addEventListener("click", async () => {
-  if (!mergeReview) return;
-  const args = { repoPath: state.repoPath, ...mergeReview };
-  closeMergeModal();
-  await withBusyButton($("btn-merge"), async () => {
-    try {
-      showToast(await invoke("finish_branch", args));
-    } catch (err) {
-      showToast(String(err), true);
-    }
-    await refreshAll({ reloadDiff: true });
-  });
 });
 
 // Auto-refresh ao focar janela e quando o watcher Rust detectar mudança
