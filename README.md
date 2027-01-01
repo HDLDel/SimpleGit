@@ -7,7 +7,59 @@
 A proposta do projeto é simples: **zero "espaçonave" na tela.** Em vez de dezenas de menus técnicos, o SimpleGit separa claramente as responsabilidades:
 
 * **No terminal (setup único):** `git init`, `git clone`, configuração de `remote`, chaves SSH, `.gitignore` e credenciais.
-* **Na interface (uso diário):** explorar os arquivos do projeto, visualizar alterações e diffs, inspecionar o histórico de commits, escrever a mensagem, commitar e sincronizar (`Pull` / `Push`) e usar `Merge` na `main`: o app revisa todas as outras branches, traz o que falta para a `main` e apaga as que entrarem sem erro (no computador e no GitHub). As que derem erro ficam, com o motivo na tela.
+* **Na interface (uso diário):** explorar os arquivos, ver alterações e diffs, consultar o histórico, commitar, sincronizar (`Pull` / `Push`) e juntar as branches na `main` (`Merge`).
+
+---
+
+> [!WARNING]
+> **O botão `Merge` junta TODAS as outras branches na `main` e as apaga, no computador e no GitHub.**
+> Foi feito para quem trabalha sozinho. Leia [Como funciona o Merge](#como-funciona-o-merge) antes de usar.
+
+---
+
+## O que cada botão faz
+
+| Botão | O que acontece |
+|---|---|
+| **Abrir Repositório** | Abre uma pasta que já é um repositório Git. |
+| **Atualizar** | Relê o repositório (isso também acontece sozinho quando os arquivos mudam). |
+| **Commit** | Inclui **todos** os arquivos alterados e novos (`git add -A`) e cria o commit. |
+| **Pull** | `git pull`. |
+| **Push** | Envia a branch atual. No repositório do próprio SimpleGit, também cria a tag de versão. |
+| **Merge** | Traz todas as branches para a `main` e apaga as que entrarem sem erro. |
+| **↺ no arquivo** | Descarta a alteração. Arquivo novo é **apagado do disco**. |
+| **↺ no commit ou no reflog** | `git reset --hard`: **descarta** as alterações locais e os commits posteriores. |
+| **↗ / Abrir arquivo** | Abre o arquivo no app padrão do sistema. |
+| **>_ Terminal** | Abre o terminal na pasta do repositório. |
+
+---
+
+## Como funciona o Merge
+
+O botão só funciona com a `main` (ou `master`) selecionada.
+
+1. **Revisão:** o app consulta o `origin` e lista todas as outras branches, com os commits e arquivos que faltam na `main`. Nada é alterado nesta etapa.
+2. **Confirmação:** nada é mergeado nem apagado antes do clique em **Mergear tudo e apagar**.
+3. **Execução:** uma branch por vez. O que falta entra na `main` e a branch é apagada **no computador e no `origin`**.
+4. **Resultado:** a tela mostra o que foi apagado e o que ficou, com o motivo.
+
+| Situação da branch | Resultado |
+|---|---|
+| Tem novidades e não há conflito | Entra na `main` e é apagada |
+| Não tem nada que falte na `main` | É apagada direto (o histórico próprio dela, se houver, se perde) |
+| Conflito | Fica como está; resolva pelo terminal |
+| A local e a do GitHub divergiram | Fica como está; resolva pelo terminal |
+| Há alterações sem commit | Branches com novidades ficam; as sem novidades são apagadas mesmo assim |
+| Alguém enviou commits depois da revisão | Não é apagada no GitHub |
+| Está aberta em outro worktree | É apagada no GitHub, mas a local fica e o erro aparece |
+
+> [!CAUTION]
+> * Branches com **trabalho pela metade** também entram na `main`. Se não quiser isso, não use o botão.
+> * Em repositório **compartilhado**, isso apaga branches de outras pessoas no GitHub.
+> * Não há botão de desfazer.
+> * A `main` **não é enviada sozinha**: depois do Merge, clique em **Push**.
+
+Remotos que não se chamam `origin` são ignorados.
 
 ---
 
@@ -66,13 +118,29 @@ sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu
 
 ### 2. Compilar o binário
 
-Dentro da pasta `SimpleGit/`:
+Requer Rust e Node.js. Dentro da pasta `SimpleGit/`:
 
 ```bash
-cargo build --release --manifest-path src-tauri/Cargo.toml
+npx @tauri-apps/cli@2 build --no-bundle
 ```
 
 O executável será gerado em `src-tauri/target/release/SimpleGit`.
+
+---
+
+## Versões e atualização
+
+No repositório do próprio SimpleGit, o **Push** cria a tag `v0.9.N` quando o commit atual ainda não tem uma. A tag dispara a release no GitHub Actions, que exige o secret `TAURI_SIGNING_PRIVATE_KEY`. Em outros repositórios, o Push não cria tags.
+
+O app procura atualizações ao abrir. Isso vale para a instalação por pacote da release (como o AppImage), não para o binário compilado localmente.
+
+---
+
+## Limitações conhecidas
+
+* Nomes de arquivo com acento podem aparecer escapados e duplicados.
+* `↺` não desfaz alterações que já estão preparadas (staged).
+* Conflitos de merge não são resolvidos na interface.
 
 ---
 
