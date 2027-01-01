@@ -44,8 +44,41 @@ pub struct RepoInfo {
     pub has_remote: bool,
 }
 
+/// Tira de uma lista separada por `:` o que vem de dentro do AppImage.
+fn without_appdir(value: &str, appdir: &str) -> String {
+    value
+        .split(':')
+        .filter(|part| !part.is_empty() && !part.starts_with(appdir))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+/// Programa do sistema sem o ambiente do AppImage: com as bibliotecas do pacote,
+/// o git e outros programas instalados quebram.
+fn system_command(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    if let Ok(appdir) = std::env::var("APPDIR") {
+        if appdir.is_empty() {
+            return cmd;
+        }
+        for (key, value) in std::env::vars_os() {
+            let Some(value) = value.to_str() else { continue };
+            if !value.contains(&appdir) {
+                continue;
+            }
+            let clean = without_appdir(value, &appdir);
+            if clean.is_empty() {
+                cmd.env_remove(key);
+            } else {
+                cmd.env(key, clean);
+            }
+        }
+    }
+    cmd
+}
+
 fn run_git(repo_path: &str, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
+    let output = system_command("git")
         .arg("-C")
         .arg(repo_path)
         .args(args)
@@ -172,7 +205,7 @@ fn get_repo_tree(repo_path: String) -> Result<Vec<FileEntry>, String> {
         }
     }
 
-    let output = Command::new("git")
+    let output = system_command("git")
         .arg("-C")
         .arg(&repo_path)
         .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
@@ -694,7 +727,7 @@ fn open_file_default(repo_path: String, file_path: String) -> Result<(), String>
         return Err("Caminho fora do repositório não é permitido.".into());
     }
 
-    Command::new("xdg-open")
+    system_command("xdg-open")
         .arg(&full_path)
         .spawn()
         .map_err(|e| format!("Falha ao abrir arquivo com o app do sistema (xdg-open): {e}"))?;
@@ -723,7 +756,7 @@ fn open_system_terminal(repo_path: String) -> Result<String, String> {
     }
 
     for term in candidates {
-        let mut cmd = Command::new(&term);
+        let mut cmd = system_command(&term);
         cmd.current_dir(&repo_path);
         match term.as_str() {
             "ptyxis" => {
